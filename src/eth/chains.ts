@@ -135,7 +135,7 @@ export const CHAINS: Record<number, ChainConfig> = {
     name: 'Monad',
     rpcUrls: rpcs(143),
     nativeCurrency: { name: 'Monad', symbol: 'MON', decimals: 18 },
-    blockExplorerUrls: ['https://monadvision.com', 'https://monadscan.com'],
+    blockExplorerUrls: ['https://monadscan.com', 'https://monadvision.com'],
     wrappedNative: '0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A',
     multicall3: MULTICALL3_ADDRESS,
   },
