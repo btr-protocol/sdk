@@ -83,7 +83,7 @@ for (const [name, members] of Object.entries(c.enums)) {
   if (!doc) throw new Error(`gen-constants: no doc for enum ${name} — add one`);
   lines.push(`/** ${doc} */`);
   lines.push(`export const ${name} = {`);
-  for (const [k, v] of Object.entries(members).sort((a, b) => a[1] - b[1])) {
+  for (const [k, v] of Object.entries(members).filter(([, v]) => typeof v === 'number').sort((a, b) => a[1] - b[1])) {
     lines.push(`  ${k}: ${v},`);
   }
   lines.push('} as const;');
@@ -93,7 +93,9 @@ for (const [name, members] of Object.entries(c.enums)) {
 
 const group = (title: string, values: Record<string, number>): void => {
   lines.push(`// ${title}`);
-  for (const [k, v] of Object.entries(values)) lines.push(`export const ${k} = ${v};`);
+  for (const [k, v] of Object.entries(values)) {
+    if (typeof v === 'number') lines.push(`export const ${k} = ${v};`);
+  }
   lines.push('');
 };
 group('`Asset.flags` / `RiskConfig.flags` bits and masks (PoolConstantsLib).', c.flags);
@@ -108,7 +110,9 @@ lines.push('/** Packed `ConstantsLib` timelock schedules, seconds per `Tier`. */
 lines.push('export const GOV_DELAYS = {');
 for (const [name, tiers] of Object.entries(c.delays)) {
   lines.push(`  ${name}: {`);
-  for (const [t, v] of Object.entries(tiers)) lines.push(`    ${t}: ${v},`);
+  for (const [t, v] of Object.entries(tiers)) {
+    if (typeof v === 'number') lines.push(`    ${t}: ${v},`);
+  }
   lines.push('  },');
 }
 lines.push('} as const;');
