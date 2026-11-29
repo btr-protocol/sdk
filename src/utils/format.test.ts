@@ -14,21 +14,21 @@ import {
   toUnits,
 } from './format';
 
-// App-wide percent law: THREE significant digits at every magnitude, trailing zeros trimmed.
+// App-wide percent law: >= 2 decimals, >= 3 significant figures (4 from |v| >= 10), zeros kept.
 // Exactly zero renders unsigned "0.00%"; a bare "0%" is never emitted.
-describe('formatPercentSig keeps three significant figures at every magnitude', () => {
+describe('formatPercentSig: 2 decimals, 3 sig figs (4 from 10)', () => {
   test.each([
-    [10, '10%'],
-    [10.4, '10.4%'],
-    [19.8, '19.8%'],
-    [20, '20%'],
-    [50, '50%'],
-    [100, '100%'],
-    [110, '110%'],
-    [300, '300%'],
-    [281, '281%'],
-    [14.8, '14.8%'],
-    [-19.8, '-19.8%'],
+    [10, '10.00%'],
+    [10.4, '10.40%'],
+    [99.08, '99.08%'],
+    [9.51, '9.51%'],
+    [0.049, '0.0490%'],
+    [100, '100.00%'],
+    [-2.32, '-2.32%'],
+    [99.084, '99.08%'],
+    [281, '281.00%'],
+    [14.8, '14.80%'],
+    [-19.8, '-19.80%'],
   ])('formatPercentSig(%p) = %p', (input, want) => {
     expect(formatPercentSig(input)).toBe(want);
   });
@@ -46,7 +46,8 @@ describe('formatPercentSig keeps three significant figures at every magnitude', 
 test('percent never takes the subscript-zero form', () => {
   expect(formatPercentSig(0.000000002)).toBe('<0.001%');
   expect(formatPercentSig(-0.0000123)).toBe('-<0.001%');
-  expect(formatPercentSig(0.024)).toBe('0.024%');
+  expect(formatPercentSig(0.024)).toBe('0.0240%');
+  expect(formatPercentSig(0.049, true)).toBe('+0.0490%');
 });
 
 // One unit law for rates: bps under 1%, percent from 1%; "bps" always; no subscript zeros.
@@ -61,11 +62,11 @@ describe('formatBps / formatRate', () => {
     [-0.96, 'bps', '-1.0 bps'],
     [9.96, 'bps', '+10 bps'],
     [50, 'bps', '+50 bps'],
-    [99.6, 'bps', '+1% '.trim()],
-    [100, 'bps', '+1%'],
+    [99.6, 'bps', '+1.00%'],
+    [100, 'bps', '+1.00%'],
     [123, 'bps', '+1.23%'],
     [-123, 'bps', '-1.23%'],
-    [1230, 'bps', '+12.3%'],
+    [1230, 'bps', '+12.30%'],
   ])('formatBps(%p, signed) = %p', (bps, _l, want) => {
     expect(formatBps(bps, true)).toBe(want);
   });
@@ -73,8 +74,8 @@ describe('formatBps / formatRate', () => {
     expect(formatRate(0.0001)).toBe('<0.1 bps');
     expect(formatRate(0.0096, true)).toBe('+1.0 bps');
     expect(formatRate(0.5)).toBe('50 bps');
-    expect(formatRate(1)).toBe('1%');
-    expect(formatRate(12.3, true)).toBe('+12.3%');
+    expect(formatRate(1)).toBe('1.00%');
+    expect(formatRate(12.3, true)).toBe('+12.30%');
   });
   test('unsigned and unread', () => {
     expect(formatBps(5)).toBe('5.0 bps');
@@ -88,11 +89,11 @@ describe('formatBps / formatRate', () => {
   });
 });
 
-test('sub-unit percents keep three significant figures', () => {
-  expect(formatPercentSig(0.42)).toBe('0.42%');
+test('sub-unit percents keep three significant figures, two decimals minimum', () => {
+  expect(formatPercentSig(0.42)).toBe('0.420%');
   expect(formatPercentSig(0.0412)).toBe('0.0412%');
   expect(formatPercentSig(1.23)).toBe('1.23%');
-  expect(formatPercentSig(5.5)).toBe('5.5%');
+  expect(formatPercentSig(5.5)).toBe('5.50%');
   // Exactly zero: unsigned 0.00%, never a fabricated value for missing input upstream.
   expect(formatPercentSig(0)).toBe('0.00%');
 });
@@ -179,19 +180,17 @@ test('toInputValue stays plain ASCII and parses back', () => {
   expect(toInputValue(null)).toBe('');
 });
 
-// Yields: three significant figures at EVERY magnitude (the owner's app-wide percent law).
-// A yield off a finite fee sample still rounds to three figures - 2222 → "2220%", never four
-// digits of false accuracy - but small rates keep their digits instead of collapsing to "0%":
-// that step down to 2sf below 1% is what once printed a real hook rate as a bare zero.
-describe('formatYield rounds to significant figures', () => {
+// Yields follow the one percent law (formatPercentSig): small rates keep their digits instead of
+// collapsing to "0%", which once printed a real hook rate as a bare zero.
+describe('formatYield follows the percent law', () => {
   test.each([
-    [2222, '2220%'],
-    [17.456, '17.5%'],
+    [2222, '2222.00%'],
+    [17.456, '17.46%'],
     [0.0987, '0.0987%'],
     [3.68, '3.68%'],
-    [12, '12%'],
-    [100, '100%'],
-    [0.5, '0.5%'],
+    [12, '12.00%'],
+    [100, '100.00%'],
+    [0.5, '0.500%'],
     [0.00012, '<0.001%'],
     [-4.55, '-4.55%'],
     [0, '0.00%'],

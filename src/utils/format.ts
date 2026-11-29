@@ -295,7 +295,7 @@ export function formatAxisLabel(n: number | null | undefined): string {
  * move. Input in BASIS POINTS. Unit law, decided once: |x| below 1% (100 bps) reads in bps, from
  * 1% up in percent. Spelled "bps" always (never "bp", never the subscript-zero form, which is for
  * token prices only). Rounding: 1 decimal under 10 bps, whole bps from 10, three significant
- * figures in percent. True zero is "0 bps"; anything smaller than 0.1 bps but not zero is
+ * figures in percent (the `formatPercentSig` law). True zero is "0 bps"; anything smaller than 0.1 bps but not zero is
  * "<0.1 bps" (a real value is never shown as a zero). Unread input is "-" (the unavailable glyph).
  */
 export function formatBps(bps: number | null | undefined, signed = false): string {
@@ -305,10 +305,7 @@ export function formatBps(bps: number | null | undefined, signed = false): strin
   if (abs < 0.1) return '<0.1 bps';
   const sign = bps < 0 ? '-' : signed ? '+' : '';
   const r = abs < 10 ? Math.round(abs * 10) / 10 : Math.round(abs);
-  if (r >= 100) {
-    const pct = Math.max(abs, 100) / 100; // 99.6 bps rounds up to a whole 1%
-    return `${sign}${trimZeros(pct, Math.max(0, 2 - Math.floor(Math.log10(pct))))}%`;
-  }
+  if (r >= 100) return formatPercentSig((bps < 0 ? -1 : 1) * Math.max(abs, 100) / 100, signed); // 99.6 bps rounds up to 1.00%
   return `${sign}${r.toFixed(abs < 10 && r < 10 ? 1 : 0)} bps`;
 }
 
@@ -318,31 +315,25 @@ export function formatRate(pct: number | null | undefined, signed = false): stri
 }
 
 /**
- * Percent for QUANTITIES that are not spreads (coverage, haircut share, yields): input in percent
- * units (2.4 -> "2.4%"), three significant figures, trailing zeros trimmed, exactly zero as
- * "0.00%". Below 0.001% it reads "<0.001%": percent never takes the subscript-zero form.
+ * THE percent formatter (every percent on every surface). Input in percent units. Law: at least
+ * two decimals and at least three significant figures, four from |v| >= 10, trailing zeros kept:
+ * 99.08%, 9.51%, 0.0490%, -2.32%, +0.049% → "+0.0490%". Exactly zero is "0.00%"; below 0.001% it
+ * reads "<0.001%" (percent never takes the subscript-zero form). Unread input is "0.00%" here:
+ * callers that must show "unread" guard before calling.
  */
-export function formatPercentSig(n: number | null | undefined, sig = 3, signed = false): string {
+export function formatPercentSig(n: number | null | undefined, signed = false): string {
   if (n == null || !Number.isFinite(n) || n === 0) return '0.00%';
   const abs = Math.abs(n);
   if (abs < 0.001) return `${n < 0 ? '-' : ''}<0.001%`;
-  const decimals = Math.max(0, sig - 1 - Math.floor(Math.log10(abs)));
-  return `${n < 0 ? '-' : signed ? '+' : ''}${trimZeros(abs, decimals)}%`;
+  const sig = abs >= 10 ? 4 : 3;
+  const decimals = Math.max(2, sig - 1 - Math.floor(Math.log10(abs)));
+  return `${n < 0 ? '-' : signed ? '+' : ''}${abs.toFixed(decimals)}%`;
 }
 
-/**
- * The ONE yield formatter: APR, APY, fee APR, strategy APR, protocol APR. Input in PERCENT units
- * (17.456 → "17.5%"). Same law as every other percent on the page: `formatPercentSig` at three
- * significant figures, magnitude-adaptive: 281%, 14.8%, 1.58%, 0.42%, 0.0412%, <0.001%; exactly
- * zero renders as unsigned "0.00%". The old step down to two figures below 1% is gone: it was the
- * reason a small hook yield could print as a bare "0%".
- */
+/** Yields (APR, APY, fee/strategy/protocol APR): the one percent law; unread is the em dash. */
 export function formatYield(n: number | null | undefined, signed = false): string {
   if (n == null || !Number.isFinite(n)) return '—';
-  // Round to 3 significant figures FIRST: formatPercentSig caps decimals, which does nothing to
-  // the integer digits that are the whole problem at 2222% (a yield off a finite fee sample must
-  // not assert four digits of accuracy).
-  return formatPercentSig(Number(n.toPrecision(3)), 3, signed);
+  return formatPercentSig(n, signed);
 }
 
 // ─────────────────────────────────────────────────────────────
