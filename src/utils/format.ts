@@ -318,11 +318,12 @@ export function formatRate(pct: number | null | undefined, signed = false): stri
  * THE percent formatter (every percent on every surface). Input in percent units. Law: at least
  * two decimals and at least three significant figures, four from |v| >= 10, trailing zeros kept:
  * 99.08%, 9.51%, 0.0490%, -2.32%, +0.049% → "+0.0490%". Exactly zero is "0.00%"; below 0.001% it
- * reads "<0.001%" (percent never takes the subscript-zero form). Unread input is "0.00%" here:
- * callers that must show "unread" guard before calling.
+ * reads "<0.001%" (percent never takes the subscript-zero form). Unread input is "-" (the
+ * unavailable glyph, as `formatBps`).
  */
 export function formatPercentSig(n: number | null | undefined, signed = false): string {
-  if (n == null || !Number.isFinite(n) || n === 0) return '0.00%';
+  if (n == null || !Number.isFinite(n)) return '-';
+  if (n === 0) return '0.00%';
   const abs = Math.abs(n);
   if (abs < 0.001) return `${n < 0 ? '-' : ''}<0.001%`;
   const sig = abs >= 10 ? 4 : 3;
