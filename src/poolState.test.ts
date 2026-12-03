@@ -68,6 +68,39 @@ describe("parsePoolState", () => {
     expect(p.feeParams).toBeNull();
     expect(p.solvency).toBeNull();
   });
+  test("one null (unread) leg parses as unread; siblings stay intact", () => {
+    const unread = leg({
+      stale: true,
+      ageMs: null,
+      reserves: null,
+      liabilities: null,
+      invested: null,
+      liquidReserves: null,
+      liquidityIndexWad: null,
+      minLiquidity: null,
+      depositCapCode: null,
+      deadSeedPow10: null,
+      curveId: null,
+      minFeePbps: null,
+      lpTotalSupply: null,
+    });
+    const s = parsePoolState(body([pool({ legs: [unread, leg({ symbol: "WMON" })] })]));
+    const [a, b] = s.pools[0].legs;
+    expect(a.unread).toBe(true);
+    expect(a.reserves).toBeUndefined();
+    expect(a.lpTotalSupply).toBeUndefined();
+    expect(a.ageMs).toBeUndefined();
+    expect(a.decimals).toBe(8);
+    expect(b.unread).toBe(false);
+    expect(b.symbol).toBe("WMON");
+    expect(b.reserves).toBe(29093926n);
+    expect(b.lpTotalSupply).toBe(28593834n);
+    expect(s.pools[0].stale).toBe(false);
+  });
+  test("a missing required pool field still throws", () => {
+    expect(() => parsePoolState(body([pool({ seq: null })]))).toThrow("seq");
+    expect(() => parsePoolState(body([pool({ storageVersion: null })]))).toThrow("storageVersion");
+  });
   test("a number where a decimal string belongs is refused", () => {
     expect(() => parsePoolState(body([pool({ legs: [leg({ reserves: 1 })] })]))).toThrow(
       "reserves",
