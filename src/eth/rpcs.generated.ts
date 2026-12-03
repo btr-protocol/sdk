@@ -6,7 +6,7 @@ export const CHAIN_RPCS: Readonly<Record<number, readonly string[]>> = {
   1: ['https://ethereum-rpc.publicnode.com', 'https://0xrpc.io/eth'],
   56: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.binance.org'],
   137: ['https://polygon-bor-rpc.publicnode.com', 'https://poly.api.pocket.network'],
-  143: ['https://rpc2.monad.xyz', 'https://gm.monad.at.htw.tech'],
+  143: ['https://rpc2.monad.xyz', 'https://monad-mainnet.rpc.sentio.xyz'],
   196: ['https://rpc.xlayer.tech', 'https://xlayerrpc.okx.com'],
   999: ['https://rpc.hyperliquid.xyz/evm'],
   4663: ['https://robinhood-rpc.publicnode.com', 'https://rpc.mainnet.chain.robinhood.com'],
@@ -29,11 +29,7 @@ export const CHAIN_QUORUM_RPCS: Readonly<Record<number, readonly string[]>> = {
     'https://poly.api.pocket.network',
     'https://polygon.drpc.org',
   ],
-  143: [
-    'https://rpc2.monad.xyz',
-    'https://gm.monad.at.htw.tech',
-    'https://monad-mainnet.rpc.sentio.xyz',
-  ],
+  143: ['https://rpc2.monad.xyz', 'https://monad-mainnet.rpc.sentio.xyz', 'https://monad.drpc.org'],
   196: ['https://rpc.xlayer.tech', 'https://xlayerrpc.okx.com', 'https://xlayer.drpc.org'],
   999: ['https://rpc.hyperliquid.xyz/evm'],
   4663: [
