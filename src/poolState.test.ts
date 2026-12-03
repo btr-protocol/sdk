@@ -6,6 +6,8 @@ import {
   fetchPoolParamsBulk,
   fetchPoolState,
   legNeedsChain,
+  type PoolLegRead,
+  type PoolLegState,
   parsePoolState,
   resetPoolStateStore,
 } from "./poolState.js";
@@ -54,10 +56,15 @@ const body = (pools = [pool()]) => ({ v: 1, chainId: 143, block: 10, servedAt: 1
 
 beforeEach(() => resetPoolStateStore());
 
+const read = (l: PoolLegState): PoolLegRead => {
+  if (l.unread) throw new Error("expected a read leg");
+  return l;
+};
+
 describe("parsePoolState", () => {
   test("decimal-string ints become bigint, addresses lowercased", () => {
     const s = parsePoolState(body());
-    const l = s.pools[0].legs[0];
+    const l = read(s.pools[0].legs[0]);
     expect(l.reserves).toBe(29093926n);
     expect(l.liquidityIndexWad).toBe(1000280056705725967n);
     expect(s.pools[0].solvency?.cWad).toBe(997472456410008521n);
@@ -86,15 +93,17 @@ describe("parsePoolState", () => {
     });
     const s = parsePoolState(body([pool({ legs: [unread, leg({ symbol: "WMON" })] })]));
     const [a, b] = s.pools[0].legs;
-    expect(a.unread).toBe(true);
-    expect(a.reserves).toBeUndefined();
-    expect(a.lpTotalSupply).toBeUndefined();
-    expect(a.ageMs).toBeUndefined();
-    expect(a.decimals).toBe(8);
+    expect(a).toEqual({
+      token: "0xd18b7ec58cdf4876f6afebd3ed1730e4ce10414b",
+      symbol: "CBBTC",
+      snapshotBlock: 10,
+      stale: true,
+      unread: true,
+    });
     expect(b.unread).toBe(false);
-    expect(b.symbol).toBe("WMON");
-    expect(b.reserves).toBe(29093926n);
-    expect(b.lpTotalSupply).toBe(28593834n);
+    expect(read(b).symbol).toBe("WMON");
+    expect(read(b).reserves).toBe(29093926n);
+    expect(read(b).lpTotalSupply).toBe(28593834n);
     expect(s.pools[0].stale).toBe(false);
   });
   test("a pool with no legs (null storageVersion) parses; other pools kept", () => {
@@ -107,20 +116,23 @@ describe("parsePoolState", () => {
   });
   test("a null lpToken becomes undefined, never the string 'null'", () => {
     const nonLp = leg({ lpToken: null, lpTotalSupply: null });
-    const [a] = parsePoolState(body([pool({ legs: [nonLp] })])).pools[0].legs;
+    const a = read(parsePoolState(body([pool({ legs: [nonLp] })])).pools[0].legs[0]);
     expect(a.lpToken).toBeUndefined();
     expect(a.lpTotalSupply).toBeUndefined();
-    // Not an LP leg, so a null age alone does not make it unread.
-    expect(a.unread).toBe(false);
   });
   test("LP leg with null ageMs or null lpTotalSupply is unread", () => {
     const [noAge, noSupply] = parsePoolState(
       body([pool({ legs: [leg({ ageMs: null }), leg({ lpTotalSupply: null })] })]),
     ).pools[0].legs;
     expect(noAge.unread).toBe(true);
-    expect(noAge.reserves).toBe(29093926n);
     expect(noSupply.unread).toBe(true);
-    expect(noSupply.reserves).toBe(29093926n);
+  });
+  test("unread leg needs a chain read even when the pool is live and fresh", () => {
+    const s = parsePoolState(body([pool({ legs: [leg({ ageMs: null, stale: false })] })]));
+    const p = s.pools[0];
+    expect(p.stale).toBe(false);
+    expect(legNeedsChain(p, p.legs[0])).toBe(true);
+    expect(legNeedsChain(p, parsePoolState(body()).pools[0].legs[0])).toBe(false);
   });
   test("a missing required pool field still throws", () => {
     expect(() => parsePoolState(body([pool({ seq: null })]))).toThrow("seq");

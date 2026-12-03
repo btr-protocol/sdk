@@ -24,32 +24,39 @@ export interface PoolLegMark {
   src: string;
   ts: string;
 }
-export interface PoolLegState {
+interface PoolLegBase {
   token: Hex;
   symbol: string;
   snapshotBlock: number;
   stale: boolean;
-  /** true = the back never read this leg exactly: its nullable fields below are undefined. */
-  unread: boolean;
-  ageMs?: number;
+}
+/** A leg the back read exactly: every pricing field is present. */
+export interface PoolLegRead extends PoolLegBase {
+  unread: false;
+  ageMs: number;
   decimals: number;
   flags: number;
-  reserves?: bigint;
-  liabilities?: bigint;
-  invested?: bigint;
-  liquidReserves?: bigint;
-  liquidityIndexWad?: bigint;
-  minLiquidity?: bigint;
-  depositCapCode?: number;
-  deadSeedPow10?: number;
-  curveId?: number;
-  minFeePbps?: number;
-  /** null = the leg has no LP token (not an LP leg). */
+  reserves: bigint;
+  liabilities: bigint;
+  invested: bigint;
+  liquidReserves: bigint;
+  liquidityIndexWad: bigint;
+  minLiquidity: bigint;
+  depositCapCode: number;
+  deadSeedPow10: number;
+  curveId: number;
+  minFeePbps: number;
+  /** undefined = the leg has no LP token (not an LP leg). */
   lpToken?: Hex;
   lpTotalSupply?: bigint;
   hook: { flags: number; target: Hex } | null;
   mark: PoolLegMark | null;
 }
+/** The back did not read this leg exactly: identity only, nothing to price with. Chain read. */
+export interface PoolLegUnread extends PoolLegBase {
+  unread: true;
+}
+export type PoolLegState = PoolLegRead | PoolLegUnread;
 export interface PoolStateEntry {
   address: Hex;
   tag: string;
@@ -85,35 +92,57 @@ const int = (v: unknown, k: string): number => {
 };
 type W = Record<string, unknown>;
 
-// Per-leg fields the back emits as null (unread row, or no age): undefined, never a throw.
-const bigOpt = (v: unknown, k: string): bigint | undefined => (v == null ? undefined : big(v, k));
+// A null here as the back emits it (unread row, no age): undefined for the pool's storage version.
 const intOpt = (v: unknown, k: string): number | undefined => (v == null ? undefined : int(v, k));
 
+// Fields a leg needs to be read; any null among them makes the leg unread.
+const READ_FIELDS = [
+  "ageMs",
+  "decimals",
+  "flags",
+  "reserves",
+  "liabilities",
+  "invested",
+  "liquidReserves",
+  "liquidityIndexWad",
+  "minLiquidity",
+  "depositCapCode",
+  "deadSeedPow10",
+  "curveId",
+  "minFeePbps",
+] as const;
+
 function parseLeg(l: W): PoolLegState {
+  const token = String(l.token).toLowerCase() as Hex;
+  const symbol = String(l.symbol);
+  const snapshotBlock = int(l.snapshotBlock, "snapshotBlock");
+  const stale = l.stale !== false;
+  // Unread = a field above is null (the back did not read it exactly), or the leg is an LP leg
+  // (lpToken set) with a null LP supply: the LP exit path needs both age and supply.
+  const unread =
+    READ_FIELDS.some((k) => l[k] == null) || (l.lpToken != null && l.lpTotalSupply == null);
+  if (unread) return { token, symbol, snapshotBlock, stale, unread: true };
   return {
-    token: String(l.token).toLowerCase() as Hex,
-    symbol: String(l.symbol),
-    snapshotBlock: int(l.snapshotBlock, "snapshotBlock"),
-    stale: l.stale !== false,
-    // Unread = the back did not read this leg exactly (reserves..minFeePbps null), or it is an
-    // LP leg whose age or LP supply is null (the LP exit path needs both).
-    unread:
-      l.reserves == null || (l.lpToken != null && (l.ageMs == null || l.lpTotalSupply == null)),
-    ageMs: intOpt(l.ageMs, "ageMs"),
+    token,
+    symbol,
+    snapshotBlock,
+    stale,
+    unread: false,
+    ageMs: int(l.ageMs, "ageMs"),
     decimals: int(l.decimals, "decimals"),
     flags: int(l.flags, "flags"),
-    reserves: bigOpt(l.reserves, "reserves"),
-    liabilities: bigOpt(l.liabilities, "liabilities"),
-    invested: bigOpt(l.invested, "invested"),
-    liquidReserves: bigOpt(l.liquidReserves, "liquidReserves"),
-    liquidityIndexWad: bigOpt(l.liquidityIndexWad, "liquidityIndexWad"),
-    minLiquidity: bigOpt(l.minLiquidity, "minLiquidity"),
-    depositCapCode: intOpt(l.depositCapCode, "depositCapCode"),
-    deadSeedPow10: intOpt(l.deadSeedPow10, "deadSeedPow10"),
-    curveId: intOpt(l.curveId, "curveId"),
-    minFeePbps: intOpt(l.minFeePbps, "minFeePbps"),
+    reserves: big(l.reserves, "reserves"),
+    liabilities: big(l.liabilities, "liabilities"),
+    invested: big(l.invested, "invested"),
+    liquidReserves: big(l.liquidReserves, "liquidReserves"),
+    liquidityIndexWad: big(l.liquidityIndexWad, "liquidityIndexWad"),
+    minLiquidity: big(l.minLiquidity, "minLiquidity"),
+    depositCapCode: int(l.depositCapCode, "depositCapCode"),
+    deadSeedPow10: int(l.deadSeedPow10, "deadSeedPow10"),
+    curveId: int(l.curveId, "curveId"),
+    minFeePbps: int(l.minFeePbps, "minFeePbps"),
     lpToken: l.lpToken == null ? undefined : (String(l.lpToken).toLowerCase() as Hex),
-    lpTotalSupply: bigOpt(l.lpTotalSupply, "lpTotalSupply"),
+    lpTotalSupply: l.lpTotalSupply == null ? undefined : big(l.lpTotalSupply, "lpTotalSupply"),
     hook: l.hook
       ? { flags: int((l.hook as W).flags, "hook.flags"), target: (l.hook as W).target as Hex }
       : null,
@@ -171,7 +200,7 @@ export function parsePoolState(raw: unknown, chainId?: number): PoolStateSnapsho
 /** True when this leg (or its pool) must be read from chain: stale, or any status but live
  *  (superseded, halted, retired: a halt is when a fresh chain read matters most). */
 export const legNeedsChain = (p: PoolStateEntry, l?: PoolLegState): boolean =>
-  p.stale || p.status !== "live" || !!l?.stale;
+  p.stale || p.status !== "live" || !!l?.stale || !!l?.unread;
 
 // ETag store: one entry per request URL, shared by every caller in the process.
 const store = new Map<string, { etag: string; snap: PoolStateSnapshot }>();
