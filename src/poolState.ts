@@ -30,6 +30,9 @@ export interface PoolLegState {
   snapshotBlock: number;
   stale: boolean;
   ageMs: number;
+  /** Read time (ms epoch) the back serves per leg. When present the back computes `ageMs` from it
+   *  exactly; `ageMs` is minute-floored only for legacy rows that lack a read time. */
+  readAtMs?: number;
   decimals: number;
   flags: number;
   reserves: bigint;
@@ -88,6 +91,7 @@ function parseLeg(l: W): PoolLegState {
     snapshotBlock: int(l.snapshotBlock, 'snapshotBlock'),
     stale: l.stale !== false,
     ageMs: int(l.ageMs, 'ageMs'),
+    readAtMs: typeof l.readAtMs === 'number' ? int(l.readAtMs, 'readAtMs') : undefined,
     decimals: int(l.decimals, 'decimals'),
     flags: int(l.flags, 'flags'),
     reserves: big(l.reserves, 'reserves'),
