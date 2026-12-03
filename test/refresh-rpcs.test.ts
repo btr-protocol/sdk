@@ -327,6 +327,33 @@ test('sharedOperators flags a pair of one operator; picks skip a repeated operat
   expect(rpcsFromChains({ rpc: { '1': rows } })[1]).toEqual([c, a]); // publicnode is trusted, so ranks first
 });
 
+// Same tier: the higher rps_total first (one operator's budget, rpc1 10 vs rpc2 28); file order only on a tie.
+test('rpcsFromChains breaks a tier tie by rps_total, then file order', () => {
+  const row = (url: string, rps_total?: number) => ({
+    url,
+    batch_max: 100,
+    browser: true,
+    rps_total,
+  });
+  const pick = (rows: ReturnType<typeof row>[]) => rpcsFromChains({ rpc: { '143': rows } })[143];
+  // One operator per pick: rpc2 (28) leads; rpc1 (same operator) only fills the short list.
+  expect(pick([row('https://rpc1.monad.xyz', 10), row('https://rpc2.monad.xyz', 28)])).toEqual([
+    'https://rpc2.monad.xyz',
+    'https://rpc1.monad.xyz',
+  ]);
+  expect(pick([row('https://x.example.org', 10), row('https://y.example.net', 10)])).toEqual([
+    'https://x.example.org',
+    'https://y.example.net',
+  ]);
+  // A tier beats rps_total: a narrow-batch row with a big budget still ranks after a wide one.
+  expect(
+    pick([
+      { url: 'https://narrow.example.org', batch_max: 1, browser: true, rps_total: 99 },
+      row('https://wide.example.net', 1),
+    ]),
+  ).toEqual(['https://wide.example.net', 'https://narrow.example.org']);
+});
+
 // Chains with fewer than QUORUM_TOP endpoints are named in the generated file, never silently absent.
 test('the generated file names every chain whose quorum is short', () => {
   const file = JSON.parse(readFileSync(SIBLING, 'utf8')) as Chains;
