@@ -29,21 +29,23 @@ export interface PoolLegState {
   symbol: string;
   snapshotBlock: number;
   stale: boolean;
-  ageMs: number;
+  /** true = the back never read this leg exactly: its nullable fields below are undefined. */
+  unread: boolean;
+  ageMs?: number;
   decimals: number;
   flags: number;
-  reserves: bigint;
-  liabilities: bigint;
-  invested: bigint;
-  liquidReserves: bigint;
-  liquidityIndexWad: bigint;
-  minLiquidity: bigint;
-  depositCapCode: number;
-  deadSeedPow10: number;
-  curveId: number;
-  minFeePbps: number;
+  reserves?: bigint;
+  liabilities?: bigint;
+  invested?: bigint;
+  liquidReserves?: bigint;
+  liquidityIndexWad?: bigint;
+  minLiquidity?: bigint;
+  depositCapCode?: number;
+  deadSeedPow10?: number;
+  curveId?: number;
+  minFeePbps?: number;
   lpToken: Hex;
-  lpTotalSupply: bigint;
+  lpTotalSupply?: bigint;
   hook: { flags: number; target: Hex } | null;
   mark: PoolLegMark | null;
 }
@@ -81,27 +83,33 @@ const int = (v: unknown, k: string): number => {
 };
 type W = Record<string, unknown>;
 
+// Per-leg fields the back emits as null (unread row, or no age): undefined, never a throw.
+const bigOpt = (v: unknown, k: string): bigint | undefined => (v == null ? undefined : big(v, k));
+const intOpt = (v: unknown, k: string): number | undefined => (v == null ? undefined : int(v, k));
+
 function parseLeg(l: W): PoolLegState {
   return {
     token: String(l.token).toLowerCase() as Hex,
     symbol: String(l.symbol),
     snapshotBlock: int(l.snapshotBlock, "snapshotBlock"),
     stale: l.stale !== false,
-    ageMs: int(l.ageMs, "ageMs"),
+    // The back nulls reserves..minFeePbps exactly when the leg row was not read exactly.
+    unread: l.reserves == null,
+    ageMs: intOpt(l.ageMs, "ageMs"),
     decimals: int(l.decimals, "decimals"),
     flags: int(l.flags, "flags"),
-    reserves: big(l.reserves, "reserves"),
-    liabilities: big(l.liabilities, "liabilities"),
-    invested: big(l.invested, "invested"),
-    liquidReserves: big(l.liquidReserves, "liquidReserves"),
-    liquidityIndexWad: big(l.liquidityIndexWad, "liquidityIndexWad"),
-    minLiquidity: big(l.minLiquidity, "minLiquidity"),
-    depositCapCode: int(l.depositCapCode, "depositCapCode"),
-    deadSeedPow10: int(l.deadSeedPow10, "deadSeedPow10"),
-    curveId: int(l.curveId, "curveId"),
-    minFeePbps: int(l.minFeePbps, "minFeePbps"),
+    reserves: bigOpt(l.reserves, "reserves"),
+    liabilities: bigOpt(l.liabilities, "liabilities"),
+    invested: bigOpt(l.invested, "invested"),
+    liquidReserves: bigOpt(l.liquidReserves, "liquidReserves"),
+    liquidityIndexWad: bigOpt(l.liquidityIndexWad, "liquidityIndexWad"),
+    minLiquidity: bigOpt(l.minLiquidity, "minLiquidity"),
+    depositCapCode: intOpt(l.depositCapCode, "depositCapCode"),
+    deadSeedPow10: intOpt(l.deadSeedPow10, "deadSeedPow10"),
+    curveId: intOpt(l.curveId, "curveId"),
+    minFeePbps: intOpt(l.minFeePbps, "minFeePbps"),
     lpToken: String(l.lpToken).toLowerCase() as Hex,
-    lpTotalSupply: big(l.lpTotalSupply, "lpTotalSupply"),
+    lpTotalSupply: bigOpt(l.lpTotalSupply, "lpTotalSupply"),
     hook: l.hook
       ? { flags: int((l.hook as W).flags, "hook.flags"), target: (l.hook as W).target as Hex }
       : null,
