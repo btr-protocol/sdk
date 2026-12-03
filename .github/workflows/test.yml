@@ -47,8 +47,13 @@ jobs:
             g -C "../$n" checkout -q "$sha"
           }
           sib back abis 22e7ac1a6527ebbe3191c0d5a2ed9196f2e1ed60
-          sib dex-evm src abi deployments 3cf36fae81945f59ccd46aba2360432b6a04f5f9
-          sib shared evm/src 1f2d4fc4b75658543ea33dc8abb571245a7cab11
+          # dex-evm: tools/ regenerates abi/constants.json (stale at this pin); test/proto holds cov_vectors.json.
+          sib dex-evm src abi deployments tools test/proto 47de139f227ae322ee935855ecd0375e3d97eb9e
+          sib shared evm/src ccebe7e9ee623a29ecaf119b90fe41a18b112b01
+      # ponytail: dex-evm abi/constants.json lags its own .sol at 47de139f (IPool OpType, PoolConstantsLib masks);
+      # drop this step once dex-evm commits the regenerated constants.json.
+      - name: Regenerate dex-evm constants at the pinned commit
+        run: python3 -I ../dex-evm/tools/consts.py
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test

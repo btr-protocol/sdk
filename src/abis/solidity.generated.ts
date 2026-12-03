@@ -34,6 +34,7 @@ export const OpType = {
   UPDATE_POOL_ADMIN: 13,
   UPDATE_CLASS_RISK: 14,
   UPDATE_SWAP_GATE: 15,
+  UPDATE_FEE_FLOOR: 16,
 } as const;
 export type OpType = (typeof OpType)[keyof typeof OpType];
 
@@ -82,9 +83,9 @@ export const GATE_MASK = 1536;
 export const HALT_BIT = 1;
 export const HALT_MASK = 1;
 export const HALT_SETTABLE_MASK = 1;
-export const HOOK_FLAGS_MASK = 1;
+export const HOOK_FLAGS_MASK = 9;
 export const HOOK_PRE_OUTFLOW = 1;
-export const KNOWN_FLAGS_MASK = 65531;
+export const KNOWN_FLAGS_MASK = 65535;
 export const LIABILITY_SWAP_ENABLED_BIT = 32;
 export const PEGGED_BIT = 8;
 export const SWAP_ENABLED_BIT = 16;
