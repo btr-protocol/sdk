@@ -29,7 +29,9 @@ export const TOP = 2;
 export const QUORUM_TOP = 3;
 const MIN_BATCH = 16;
 
-type Row = string | { url: string; batch_max?: number; paid?: boolean; browser?: boolean };
+type Row =
+  | string
+  | { url: string; batch_max?: number; rps_total?: number; paid?: boolean; browser?: boolean };
 
 export function rpcsFromChains(
   file: { rpc: Record<string, Row[]> },
@@ -48,9 +50,13 @@ export function rpcsFromChains(
     const eligible = rows.filter((r) => typeof r === 'string' || !r.paid);
     const web = eligible.filter((r) => typeof r !== 'string' && r.browser);
     // One operator per pick (R4C-6): a second row of an operator already picked only fills a short list.
+    // Within a tier, the higher `rps_total` (the operator's total budget) goes first: rpc1 and rpc2
+    // are one operator, and file order alone picked the 10-rps_total one over the 28. A row
+    // without `rps_total` counts as 0; file order breaks what is still tied.
+    const total = (r: Row) => (typeof r === 'string' ? 0 : (r.rps_total ?? 0));
     const ranked = (web.length ? web : eligible)
       .map((r, i) => ({ r, i, k: rank(r) }))
-      .sort((a, b) => a.k - b.k || a.i - b.i)
+      .sort((a, b) => a.k - b.k || total(b.r) - total(a.r) || a.i - b.i)
       .map(({ r }) => norm(typeof r === 'string' ? r : r.url));
     const seen = new Set<string>();
     const distinct = ranked.filter((u) => !seen.has(operator(u)) && seen.add(operator(u)));
