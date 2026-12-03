@@ -327,20 +327,26 @@ test('sharedOperators flags a pair of one operator; picks skip a repeated operat
   expect(rpcsFromChains({ rpc: { '1': rows } })[1]).toEqual([c, a]); // publicnode is trusted, so ranks first
 });
 
-// Same tier: the higher rps_total first (one operator's budget, rpc1 10 vs rpc2 28); file order only on a tie.
-test('rpcsFromChains breaks a tier tie by rps_total, then file order', () => {
+// Same tier: rows that BOTH declare rps_total order by the higher value; a declared row never moves an undeclared one.
+test('rpcsFromChains: both declared → higher rps_total first', () => {
   const row = (url: string, rps_total?: number) => ({
     url,
     batch_max: 100,
     browser: true,
     rps_total,
   });
-  const pick = (rows: ReturnType<typeof row>[]) => rpcsFromChains({ rpc: { '143': rows } })[143];
+  const pick = (rows: ReturnType<typeof row>[], top = 2) =>
+    rpcsFromChains({ rpc: { '143': rows } }, top)[143];
+  expect(pick([row('https://x.example.org', 10), row('https://y.example.net', 28)])).toEqual([
+    'https://y.example.net',
+    'https://x.example.org',
+  ]);
   // One operator per pick: rpc2 (28) leads; rpc1 (same operator) only fills the short list.
   expect(pick([row('https://rpc1.monad.xyz', 10), row('https://rpc2.monad.xyz', 28)])).toEqual([
     'https://rpc2.monad.xyz',
     'https://rpc1.monad.xyz',
   ]);
+  // Equal totals keep file order.
   expect(pick([row('https://x.example.org', 10), row('https://y.example.net', 10)])).toEqual([
     'https://x.example.org',
     'https://y.example.net',
@@ -352,6 +358,53 @@ test('rpcsFromChains breaks a tier tie by rps_total, then file order', () => {
       row('https://wide.example.net', 1),
     ]),
   ).toEqual(['https://wide.example.net', 'https://narrow.example.org']);
+});
+
+test('rpcsFromChains: only one declared → file order', () => {
+  const row = (url: string, rps_total?: number) => ({
+    url,
+    batch_max: 100,
+    browser: true,
+    rps_total,
+  });
+  const pick = (rows: ReturnType<typeof row>[]) => rpcsFromChains({ rpc: { '143': rows } }, 2)[143];
+  // Declaring rps_total on one row must not reorder it against an undeclared row.
+  expect(pick([row('https://x.example.org', 10), row('https://y.example.net')])).toEqual([
+    'https://x.example.org',
+    'https://y.example.net',
+  ]);
+  expect(pick([row('https://y.example.net'), row('https://x.example.org', 28)])).toEqual([
+    'https://y.example.net',
+    'https://x.example.org',
+  ]);
+});
+
+test('rpcsFromChains: mixed tier with an undeclared row stays transitive', () => {
+  const row = (url: string, rps_total?: number) => ({
+    url,
+    batch_max: 100,
+    browser: true,
+    rps_total,
+  });
+  const pick = (rows: ReturnType<typeof row>[]) => rpcsFromChains({ rpc: { '143': rows } }, 3)[143];
+  // Declared rows (10, 28) swap among their own slots (1 and 2); the undeclared row keeps slot 0.
+  // A comparator that only ranks declared-vs-declared pairs is cyclic on these three rows, so its
+  // Array.sort result would depend on the algorithm; the slot rule is fixed.
+  expect(
+    pick([
+      row('https://x.example.org'),
+      row('https://y.example.net', 10),
+      row('https://z.example.io', 28),
+    ]),
+  ).toEqual(['https://x.example.org', 'https://z.example.io', 'https://y.example.net']);
+  // Same rows, undeclared row in the middle: the declared pair swaps around it.
+  expect(
+    pick([
+      row('https://y.example.net', 10),
+      row('https://x.example.org'),
+      row('https://z.example.io', 28),
+    ]),
+  ).toEqual(['https://z.example.io', 'https://x.example.org', 'https://y.example.net']);
 });
 
 // Chains with fewer than QUORUM_TOP endpoints are named in the generated file, never silently absent.
