@@ -63,6 +63,13 @@ describe("parsePoolState", () => {
     expect(s.pools[0].solvency?.cWad).toBe(997472456410008521n);
     expect(s.pools[0].address).toBe("0xbbbbbbbd7060b1ced79c381ead40d73fcb9ae0c6");
   });
+  test("an unfloored readAtMs is carried; an absent one stays undefined", () => {
+    const s = parsePoolState(
+      body([pool({ legs: [leg({ readAtMs: 1_700_000_000_123 }), leg({ token: "0x" + "1".repeat(40) })] })]),
+    );
+    expect(s.pools[0].legs[0].readAtMs).toBe(1_700_000_000_123);
+    expect(s.pools[0].legs[1].readAtMs).toBeUndefined();
+  });
   test("null feeParams/solvency stay null, never 0", () => {
     const p = parsePoolState(body([pool({ feeParams: null, solvency: null })])).pools[0];
     expect(p.feeParams).toBeNull();
