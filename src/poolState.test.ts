@@ -97,6 +97,31 @@ describe("parsePoolState", () => {
     expect(b.lpTotalSupply).toBe(28593834n);
     expect(s.pools[0].stale).toBe(false);
   });
+  test("a pool with no legs (null storageVersion) parses; other pools kept", () => {
+    const empty = pool({ legs: [], storageVersion: null, feeParams: null, solvency: null });
+    const s = parsePoolState(body([empty, pool({ tag: "other" })]));
+    expect(s.pools[0].legs).toEqual([]);
+    expect(s.pools[0].storageVersion).toBeUndefined();
+    expect(s.pools[1].tag).toBe("other");
+    expect(s.pools[1].storageVersion).toBe(12);
+  });
+  test("a null lpToken becomes undefined, never the string 'null'", () => {
+    const nonLp = leg({ lpToken: null, lpTotalSupply: null });
+    const [a] = parsePoolState(body([pool({ legs: [nonLp] })])).pools[0].legs;
+    expect(a.lpToken).toBeUndefined();
+    expect(a.lpTotalSupply).toBeUndefined();
+    // Not an LP leg, so a null age alone does not make it unread.
+    expect(a.unread).toBe(false);
+  });
+  test("LP leg with null ageMs or null lpTotalSupply is unread", () => {
+    const [noAge, noSupply] = parsePoolState(
+      body([pool({ legs: [leg({ ageMs: null }), leg({ lpTotalSupply: null })] })]),
+    ).pools[0].legs;
+    expect(noAge.unread).toBe(true);
+    expect(noAge.reserves).toBe(29093926n);
+    expect(noSupply.unread).toBe(true);
+    expect(noSupply.reserves).toBe(29093926n);
+  });
   test("a missing required pool field still throws", () => {
     expect(() => parsePoolState(body([pool({ seq: null })]))).toThrow("seq");
     expect(() => parsePoolState(body([pool({ storageVersion: null })]))).toThrow("storageVersion");
