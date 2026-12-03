@@ -2,4 +2,4 @@ https://bsc-dataseed.binance.org
 https://bsc-rpc.publicnode.com
 https://monad-rpc.huginn.tech
 https://monad.drpc.org
-https://rpc1.monad.xyz
+https://rpc2.monad.xyz
