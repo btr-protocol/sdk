@@ -50,7 +50,9 @@ The SDK is the single gateway for every BTR API read, chain read and write (fron
 - Pool state (`/v1/pools/state`): `PoolLegState` is now `PoolLegRead | PoolLegUnread`, discriminated
   by `unread`. An unread leg (a null age, a null read field, or an LP leg with null supply) carries
   only `token`, `symbol`, `snapshotBlock`, `stale`, `unread: true`: check `unread === false`
-  before reading prices. `PoolStateEntry.storageVersion` and `PoolLegRead.lpToken` are optional
+  before reading prices. The other nullable leg fields (`ageMs`, `reserves`, `liabilities`,
+  `invested`, `liquidReserves`, `liquidityIndexWad`, `minLiquidity`, `depositCapCode`,
+  `deadSeedPow10`, `curveId`, `minFeePbps`, `lpTotalSupply`) are absent on unread legs. `PoolStateEntry.storageVersion` and `PoolLegRead.lpToken` are optional
   (a pool with no legs; `lpToken` is never the string `"null"`). `legNeedsChain` is true for
   unread legs.
 - `send()` is the one writer for wallets too: `opts.stack` (a `SendStack`) carries a wallet UI's hooks (EIP-5792 `wallet_sendCalls` bundle with sequential fallback, preflight, per-call `sendOne` given the only `Broadcast`). `batchModeOf`, `canBundle`, `sendCallsParams`, `isBatchRefused`, `strandingNotice` move here from the front.
