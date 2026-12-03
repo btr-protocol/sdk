@@ -7,7 +7,8 @@
  * residual reads, where a long list is a long list of third parties seeing a user's address. The
  * file's order is the back's (capacity), so the pick is NOT just the first two: not `paid`, and
  * ranked, among `browser` rows (any row when a chain has none), trusted host (see `lib/rpcUrl.ts`) with a real batch (`batch_max` >= 16, or unmeasured)
- * first, wide-batch next, then trusted narrow, then the rest, ties in file order. The browser's multicall
+ * first, wide-batch next, then trusted narrow, then the rest. Within a tier, rows that both declare
+ * `rps_total` go by the higher value (among their own slots); every other row keeps file order. The browser's multicall
  * coalescer sends wide batches, so `test/refresh-rpcs.test.ts` fails when a SERVED chain's picks
  * cannot take one. Every pick must pass `unusable`: a hand-edited key or http URL fails the run
  * rather than reaching a public file, a CSP header and a wallet prompt. The output is committed (a
@@ -50,14 +51,26 @@ export function rpcsFromChains(
     const eligible = rows.filter((r) => typeof r === 'string' || !r.paid);
     const web = eligible.filter((r) => typeof r !== 'string' && r.browser);
     // One operator per pick (R4C-6): a second row of an operator already picked only fills a short list.
-    // Within a tier, the higher `rps_total` (the operator's total budget) goes first: rpc1 and rpc2
-    // are one operator, and file order alone picked the 10-rps_total one over the 28. A row
-    // without `rps_total` counts as 0; file order breaks what is still tied.
-    const total = (r: Row) => (typeof r === 'string' ? 0 : (r.rps_total ?? 0));
-    const ranked = (web.length ? web : eligible)
+    // Within a tier, rows that BOTH declare `rps_total` (the operator's total budget) order by the
+    // higher value: rpc1 and rpc2 are one operator, and file order alone picked the 10 over the 28.
+    // Undeclared rows keep their slot, so declaring it on one row never moves another chain's
+    // picks. The declared rows of a tier are re-sorted among their own slots: a pairwise
+    // "both declared" comparator is not transitive, and Array.sort on one would be undefined.
+    const base = (web.length ? web : eligible)
       .map((r, i) => ({ r, i, k: rank(r) }))
-      .sort((a, b) => a.k - b.k || total(b.r) - total(a.r) || a.i - b.i)
-      .map(({ r }) => norm(typeof r === 'string' ? r : r.url));
+      .sort((a, b) => a.k - b.k || a.i - b.i);
+    const declared = (r: Row) => (typeof r === 'string' ? undefined : r.rps_total);
+    const ordered = [...base];
+    for (const k of new Set(base.map((x) => x.k))) {
+      const slots = base.flatMap((x, s) => (x.k === k && declared(x.r) !== undefined ? [s] : []));
+      const vals = slots
+        .map((s) => base[s])
+        .sort((a, b) => (declared(b.r) ?? 0) - (declared(a.r) ?? 0) || a.i - b.i);
+      slots.forEach((s, j) => {
+        ordered[s] = vals[j];
+      });
+    }
+    const ranked = ordered.map(({ r }) => norm(typeof r === 'string' ? r : r.url));
     const seen = new Set<string>();
     const distinct = ranked.filter((u) => !seen.has(operator(u)) && seen.add(operator(u)));
     const picks = [...distinct, ...ranked.filter((u) => !distinct.includes(u))].slice(0, top);
