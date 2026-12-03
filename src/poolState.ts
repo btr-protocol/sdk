@@ -30,6 +30,8 @@ export interface PoolLegState {
   snapshotBlock: number;
   stale: boolean;
   ageMs: number;
+  /** Unfloored read time (ms epoch) when the back serves it; `ageMs` is minute-floored. */
+  readAtMs?: number;
   decimals: number;
   flags: number;
   reserves: bigint;
@@ -88,6 +90,7 @@ function parseLeg(l: W): PoolLegState {
     snapshotBlock: int(l.snapshotBlock, "snapshotBlock"),
     stale: l.stale !== false,
     ageMs: int(l.ageMs, "ageMs"),
+    readAtMs: typeof l.readAtMs === "number" ? int(l.readAtMs, "readAtMs") : undefined,
     decimals: int(l.decimals, "decimals"),
     flags: int(l.flags, "flags"),
     reserves: big(l.reserves, "reserves"),
