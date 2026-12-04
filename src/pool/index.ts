@@ -212,6 +212,7 @@ export {
   HOOK_FLAGS_MASK,
   mappingBase,
   curvePointer,
+  decodeCurve,
   readCurve,
   readOracleConfig,
   readLegCov,

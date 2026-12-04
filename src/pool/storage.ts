@@ -410,12 +410,12 @@ export async function readCurve(
   return decodeCurve(words);
 }
 
-/** Header word + segment words → curve; null on header 0 or fewer words than `m` claims. */
+/** Header word + segment words → curve; null on header 0, no segments, or fewer words than `m` claims. */
 export function decodeCurve(words: bigint[]): QuarticCurve | null {
   const header = words[0] ?? 0n;
   if (header === 0n) return null;
   const m = Number(header & 0xffn);
-  if (words.length < 1 + 2 * m) return null;
+  if (m === 0 || words.length < 1 + 2 * m) return null;
   // The directory holds the m-1 INTERIOR boundaries only; the last right edge is the BPS constant,
   // never stored. Those freed bits carry the median at 216, so reading m entries here both loses
   // b_m and mis-reads the median as one.
