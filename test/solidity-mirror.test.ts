@@ -1,7 +1,8 @@
 /** `src/abis/solidity.generated.ts` against the Solidity it claims to mirror.
  *
  *  The mirror is now GENERATED — `scripts/gen-constants.ts` writes it from `dex-evm/tools/consts.py`
- *  run on the live v12 release (dex-evm 3b832825). That closes the drift at the
+ *  run on the live v12 release (dex-evm 3b832825; HOOK_FLAGS_MASK overridden to the live linked
+ *  library's value, see below). That closes the drift at the
  *  source, but not the loop: a clone with no `dex-evm` sibling keeps the COMMITTED file, so the
  *  committed file is still what a build compiles against and still has to be checked.
  *
@@ -186,10 +187,21 @@ describe('solidity.generated.ts mirrors the declaring sources', () => {
       'QUOTE_UNIT_ANCHOR',
       'QUOTE_UNIT_UOA',
       'HOOK_PRE_OUTFLOW',
-      'HOOK_FLAGS_MASK',
     ] as const) {
       expect([k, c.get(k)]).toEqual([k, M[k]]);
     }
+  });
+
+  test('HOOK_FLAGS_MASK is the live linked library value, not the pin source', () => {
+    // poolImpl 0x997d3716… links PoolConfigLib at POOLCONFIG_PIN 0x22169178…, built before the
+    // post-inflow push: it rejects `flags & 0xfffffffe` (PUSH4 at pc 6569), never calls
+    // `pushable()`. The pin's source says PRE_OUTFLOW | POST_INFLOW; gen-constants overrides it
+    // (LIVE_OVERRIDES), and this fails if the source stops saying so (re-derive the override).
+    const c = poolConsts();
+    expect(c.get('HOOK_FLAGS_MASK')).toBe(
+      (c.get('HOOK_PRE_OUTFLOW') as number) | (c.get('HOOK_POST_INFLOW') as number),
+    );
+    expect(M.HOOK_FLAGS_MASK).toBe(M.HOOK_PRE_OUTFLOW);
   });
 
   test('class-row constants and pack layout match PoolConstantsLib.sol', () => {

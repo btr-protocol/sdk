@@ -83,7 +83,8 @@ export const GATE_MASK = 1536;
 export const HALT_BIT = 1;
 export const HALT_MASK = 1;
 export const HALT_SETTABLE_MASK = 1;
-export const HOOK_FLAGS_MASK = 9;
+/** live PoolConfigLib 0x22169178… (POOLCONFIG_PIN) checks `flags & 0xfffffffe`: HOOK_PRE_OUTFLOW only; dex-evm 3b832825 source says 9. */
+export const HOOK_FLAGS_MASK = 1;
 export const HOOK_PRE_OUTFLOW = 1;
 export const KNOWN_FLAGS_MASK = 65535;
 export const LIABILITY_SWAP_ENABLED_BIT = 32;

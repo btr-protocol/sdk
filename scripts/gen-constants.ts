@@ -13,9 +13,14 @@
  * Two generations. The top-level constants are v12, the numbering every reader here speaks:
  * BTR_DEX_EVM is dex-evm 3b832825, the tree that recorded the live poolImpl 0x997d3716…
  * (codehash 0x2c5b8c76…, `deployments/143-v2.impl-hashes`; its bytecode carries that tree's
- * `MarkP8Lib.CONF_FINE` and `KNOWN_FLAGS_MASK` 0xFFFF). `FLAGS_V13` is the raw `Asset.flags`
- * numbering of a storageVersion-14 pool: BTR_DEX_EVM_V13 is dex-evm e3472d0f, the source of the
- * v14 impl M2 installs (f8a3e6e4). Read a v14 word through `canonicalFlags` (src/pool/flags.ts),
+ * `MarkP8Lib.CONF_FINE` and `KNOWN_FLAGS_MASK` 0xFFFF). One exception: 3b832825 links its
+ * libraries at addresses already on chain (`script/lib/ChainParams.sol` `*_PIN`, set by e6c56529
+ * "repin pool and admin libs to solar"), built from a tree without the post-inflow push, so the
+ * live `HOOK_FLAGS_MASK` is that tree's `HOOK_PRE_OUTFLOW` (see `LIVE_OVERRIDES`). consts.py on
+ * e6c56529 and 3b832825 differs in exactly that value and `OpType.UPDATE_FEE_FLOOR` (live Admin
+ * 0x9a3f… has `executeUpdateFeeFloor`), so one override beats a third checkout. `FLAGS_V13` is
+ * the raw `Asset.flags` numbering of a storageVersion-14 pool: BTR_DEX_EVM_V13 is dex-evm
+ * e3472d0f, the source of the v14 impl M2 installs (f8a3e6e4). Read a v14 word through `canonicalFlags` (src/pool/flags.ts),
  * never through the v12 names. Each checkout is checked against the generation it claims, before
  * anything is written.
  *
@@ -67,6 +72,27 @@ if (c.flags.FLAGS_LAYOUT !== undefined || c.flags.STALE_GRACE_BIT !== 4) {
   throw new Error(
     `gen-constants: ${dexEvm} is not the v12 numbering (STALE_GRACE_BIT ${c.flags.STALE_GRACE_BIT}); point BTR_DEX_EVM at dex-evm 3b832825`,
   );
+}
+// Values the live linked libraries hold that 3b832825's source does not. Each asserts the source
+// value it replaces, so moving the BTR_DEX_EVM pin fails here until the override is re-derived.
+// HOOK_FLAGS_MASK: live PoolConfigLib 0x22169178… (POOLCONFIG_PIN, linked by poolImpl 0x997d3716…)
+// rejects `flags & 0xfffffffe` (PUSH4 at pc 6569) and has no `pushable()` call: mask = bit 0 only.
+// 3b832825 says HOOK_PRE_OUTFLOW | HOOK_POST_INFLOW (9), a push no live library can arm; its
+// PUSH_BIT (1 << 2) would collide with STALE_GRACE_BIT and is not mirrored either.
+const LIVE_OVERRIDES: Record<string, { source: number; live: number; why: string }> = {
+  HOOK_FLAGS_MASK: {
+    source: c.flags.HOOK_PRE_OUTFLOW | (1 << 3),
+    live: c.flags.HOOK_PRE_OUTFLOW,
+    why: 'live PoolConfigLib 0x22169178… (POOLCONFIG_PIN) checks `flags & 0xfffffffe`: HOOK_PRE_OUTFLOW only; dex-evm 3b832825 source says 9',
+  },
+};
+for (const [k, o] of Object.entries(LIVE_OVERRIDES)) {
+  if (c.flags[k] !== o.source) {
+    throw new Error(
+      `gen-constants: ${k} is ${c.flags[k]} at ${dexEvm}, the override expects ${o.source}; re-derive it from the live libraries`,
+    );
+  }
+  c.flags[k] = o.live;
 }
 const v13Dir = process.env.BTR_DEX_EVM_V13;
 if (!v13Dir) {
@@ -134,7 +160,9 @@ for (const [name, members] of Object.entries(c.enums)) {
 const group = (title: string, values: Record<string, number>): void => {
   lines.push(`// ${title}`);
   for (const [k, v] of Object.entries(values)) {
-    if (typeof v === 'number') lines.push(`export const ${k} = ${v};`);
+    if (typeof v !== 'number') continue;
+    if (LIVE_OVERRIDES[k]) lines.push(`/** ${LIVE_OVERRIDES[k].why}. */`);
+    lines.push(`export const ${k} = ${v};`);
   }
   lines.push('');
 };
