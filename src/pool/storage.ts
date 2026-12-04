@@ -412,7 +412,7 @@ export async function readCurve(
 
 /** Header word + segment words → curve; null unless the words hold a curve the chain could have
  *  written (NUQuarticLib: 1 <= m <= MAX_SEGS, interior boundaries strictly increasing inside
- *  (0, BPS), 1 + 2m words). Served words are data: a malformed set reads as not installed. */
+ *  (0, BPS), dispRef > 0, 1 + 2m words). Served words are data: a malformed set reads as not installed. */
 export function decodeCurve(words: bigint[]): QuarticCurve | null {
   const header = words[0] ?? 0n;
   if (header <= 0n) return null;
@@ -428,6 +428,7 @@ export function decodeCurve(words: bigint[]): QuarticCurve | null {
   boundaries.push(BPS);
   if (boundaries.some((b, j) => b <= (j === 0 ? 0 : (boundaries[j - 1] ?? 0)))) return null;
   const dispRef = Number((header >> 232n) & 0xffffn);
+  if (dispRef === 0) return null; // NUQuarticLib.pack reverts on a zero dispRef
   const flags = Number((header >> 248n) & 0xffn);
   const segs: QuarticSeg[] = [];
   for (let i = 0; i < m; i++) {

@@ -1175,6 +1175,13 @@ describe('decodeCurve on back-served words', () => {
     expect(decodeCurve([at(2, [10_000]), ...pad(2)])).toBeNull(); // interior edge at BPS
     expect(decodeCurve([at(3, [5000, 3000]), ...pad(3)])).toBeNull(); // edges going down
     expect(decodeCurve([at(2, [0]), ...pad(2)])).toBeNull(); // interior edge at 0
-    expect(decodeCurve([at(2, [5000]), ...pad(2)])?.boundaries).toEqual([5000, 10_000]);
+    const ref = 500n << 232n;
+    expect(decodeCurve([at(2, [5000]), ...pad(2)])).toBeNull(); // zero dispRef
+    expect(decodeCurve([at(2, [5000]) | ref, ...pad(2)])?.boundaries).toEqual([5000, 10_000]);
+    expect(decodeCurve([1n | ref, ...pad(1)])?.boundaries).toEqual([10_000]); // m 1: no interior edge
+    expect(decodeCurve([at(2, [9999]) | ref, ...pad(2)])?.boundaries).toEqual([9999, 10_000]);
+    const edges = Array.from({ length: 13 }, (_, j) => 700 * (j + 1)); // m 14, the cap
+    const m14 = at(14, edges) | (9999n << 216n) | ref; // the median sits beside the 13 edges
+    expect(decodeCurve([m14, ...pad(14)])?.boundaries).toEqual([...edges, 10_000]);
   });
 });
