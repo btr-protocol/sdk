@@ -188,6 +188,8 @@ export {
 export type { Custody, HookSlot, OracleConfig, RiskConfig } from './storage.js';
 export type { CovTerms, KneeTerms } from './cov.js';
 export { decodeCovBits, decodeKneeBits, kappaBps } from './cov.js';
+export type { PoolGates } from './flags.js';
+export { canonicalFlags, v12FlagsOfV13 } from './flags.js';
 export {
   MARK_WORD_V4,
   MARK_WORD_WIRE2,
