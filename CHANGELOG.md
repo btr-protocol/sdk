@@ -6,6 +6,9 @@ The SDK is the single gateway for every BTR API read, chain read and write (fron
 
 ### Added
 
+- `decodeCurve(words)` (`/pool`): a curve from its raw header + segment words, as `readCurve` reads
+  them and as the back serves them (`/v1/pools/params` `legs.<sym>.curve.words`); null on a zero
+  header, zero segments or a short read. Clients price storageVersion 14 pools from served words.
 - `api.ts` request family: `btrFetchRaw(path, ApiOpts)` (result carries `headers`), `btrJson`,
   `btrApi(path, chainId, o)`, `btrFetch(url, o)` (raw `Response` with the same 429/timeout
   handling), `fetchJson`, `parseJson`, `HttpError`, `notServed`, `setFetchTimeoutMs`.
