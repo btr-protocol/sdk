@@ -1155,10 +1155,14 @@ describe('decodeCurve on back-served words', () => {
     expect(c!.m).toBe(6);
     expect(c!.segs).toHaveLength(6);
     expect(c!.dispRef).toBe(500);
+    expect(c!.boundaries[0]).toBe(4948);
     expect(c!.boundaries.at(-1)).toBe(10_000);
+    expect(c!.segs[0]!.c0).toBe(-1499999870608n);
+    expect(c!.segs[5]!.S).toBe(-3111917537692364n);
   });
   test('a zero header or a short read is null', () => {
     expect(decodeCurve([0n])).toBeNull();
     expect(decodeCurve([6n])).toBeNull();
+    expect(decodeCurve([0x100n])).toBeNull(); // bits set, no segments
   });
 });
