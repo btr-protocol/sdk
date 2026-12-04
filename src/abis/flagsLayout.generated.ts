@@ -1,7 +1,10 @@
-// GENERATED from dex-evm/abi/constants.json (v12 and v13 checkouts) by `bun scripts/gen-constants.ts`. Do not edit.
-/** Flag-word bits per storage generation. Read through `flagsLayoutOf`, never by name. */
+// GENERATED from dex-evm/abi/constants.json by `bun scripts/gen-constants.ts`. Do not edit.
+/** Flag-word bits per storage generation. FLAGS_V12 = dex-evm 8bb1d40a (the live poolImpl generation); FLAGS_V13 = dex-evm main (next generation, not yet live). Read through `flagsLayoutOf`, never by name. */
 export const FLAGS_V12 = {
+  CLASS_ROWS_BIT: 128,
   COOP_ENABLED_BIT: 2048,
+  DEPEG_MASK: 61440,
+  DEPEG_SHIFT: 12,
   DEPOSIT_GATED_BIT: 512,
   ENABLE_MASK: 2160,
   FEED_HALT_BIT: 1,
@@ -10,8 +13,9 @@ export const FLAGS_V12 = {
   HALT_BIT: 1,
   HALT_MASK: 1,
   HALT_SETTABLE_MASK: 1,
-  HOOK_FLAGS_MASK: 1,
+  HOOK_FLAGS_MASK: 9,
   HOOK_PRE_OUTFLOW: 1,
+  KNEE_BIT: 2,
   KNOWN_FLAGS_MASK: 65535,
   LIABILITY_SWAP_ENABLED_BIT: 32,
   PEGGED_BIT: 8,

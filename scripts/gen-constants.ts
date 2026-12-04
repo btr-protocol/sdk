@@ -66,6 +66,7 @@ const ENUM_DOC: Record<string, string> = {
 
 const lines: string[] = [
   '// GENERATED from dex-evm/abi/constants.json by `bun scripts/gen-constants.ts`. Do not edit.',
+  '// Generation: the v12 source (dex-evm 8bb1d40a, the live poolImpl). v13 bits: flagsLayout.generated.ts.',
   '',
   '/**',
   ' * Solidity enum ordinals and internal constants',
@@ -137,13 +138,23 @@ writeFileSync(out, `${lines.join('\n')}\n`);
 console.log(`gen-constants: wrote src/abis/solidity.generated.ts from ${source}`);
 
 // Flag layouts by storage generation; `flagsLayoutOf` (src/abis/flagsLayout.ts) picks one per pool.
-// v12 is THIS source (the pinned release: the live layout, so BTR_DEX_EVM must point at it); v13 is
-// `BTR_DEX_EVM_V13`, default the sibling. Each source is checked against the layout it claims, so a
-// checkout on the wrong side fails here instead of writing bits from the other layout.
+// v12 is THIS source: the generation the live poolImpl runs (0x997d3716…, codehash 0x2c5b8c76…, recorded
+// in dex-evm deployments by 47de139f). Its bytecode carries KNOWN_FLAGS_MASK 0xFFFF and no 0xFFFB, which
+// is the 8bb1d40a constant set (STALE_GRACE_BIT 4), not 47de139f's abi/constants.json (mask 65531, no
+// STALE_GRACE_BIT). BTR_DEX_EVM must point at a checkout of 8bb1d40a whose abi/constants.json was
+// regenerated from its .sol (`python3 tools/consts.py`): the committed json there is stale
+// (HOOK_FLAGS_MASK 1, no OpType.UPDATE_FEE_FLOOR). v13 is `BTR_DEX_EVM_V13`, default the sibling. Each
+// source is checked against the layout it claims, so a checkout on the wrong side fails here.
 const flagsOut = join(root, 'src', 'abis', 'flagsLayout.generated.ts');
 const v13Source = join(process.env.BTR_DEX_EVM_V13 ?? dexEvm, 'abi', 'constants.json');
 if (c.flags.FLAGS_LAYOUT !== undefined) {
   throw new Error(`gen-constants: ${source} is a v13 checkout; pin BTR_DEX_EVM to the v12 release`);
+}
+// v12 numbering: STALE_GRACE_BIT is bit 2 (4). v13 moved it to 16; a v13 value here means the wrong side.
+if (c.flags.STALE_GRACE_BIT !== 4) {
+  throw new Error(
+    `gen-constants: ${source} STALE_GRACE_BIT ${c.flags.STALE_GRACE_BIT} is not the v12 bit 4; pin BTR_DEX_EVM to the 8bb1d40a checkout`,
+  );
 }
 const c13: Consts = JSON.parse(readFileSync(v13Source, 'utf8'));
 if (c13.flags.FLAGS_LAYOUT !== 1)
@@ -165,8 +176,8 @@ const flagWords = (values: Record<string, number>): string[] =>
 writeFileSync(
   flagsOut,
   [
-    '// GENERATED from dex-evm/abi/constants.json (v12 and v13 checkouts) by `bun scripts/gen-constants.ts`. Do not edit.',
-    '/** Flag-word bits per storage generation. Read through `flagsLayoutOf`, never by name. */',
+    '// GENERATED from dex-evm/abi/constants.json by `bun scripts/gen-constants.ts`. Do not edit.',
+    '/** Flag-word bits per storage generation. FLAGS_V12 = dex-evm 8bb1d40a (the live poolImpl generation); FLAGS_V13 = dex-evm main (next generation, not yet live). Read through `flagsLayoutOf`, never by name. */',
     'export const FLAGS_V12 = {',
     ...flagWords({ ...c.flags, ...V12_EXTRA_FLAGS }),
     '} as const;',
