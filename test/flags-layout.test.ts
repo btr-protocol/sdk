@@ -20,7 +20,7 @@ const LIVE_STABLE_V12 = 6906;
 const LIVE_VOLATILE_V12 = 2800;
 const LIVE_V1 = 0x0601;
 
-describe('flagsLayoutOf: the stored flagsLayout decides, storageVersion is the fallback', () => {
+describe('flagsLayoutOf: the stored flagsLayout decides, storageVersion is the limited fallback', () => {
   test('flagsLayout 0 = v12, 1 = v13', () => {
     expect(flagsLayoutOf({ flagsLayout: FLAGS_LAYOUT_V12 })).toBe(FLAGS_V12);
     expect(flagsLayoutOf({ flagsLayout: FLAGS_LAYOUT_V13 })).toBe(FLAGS_V13);
@@ -31,12 +31,20 @@ describe('flagsLayoutOf: the stored flagsLayout decides, storageVersion is the f
     expect(flagsLayoutOf({ flagsLayout: 0, storageVersion: 13 })).toBe(FLAGS_V12);
   });
 
-  test('without the stored field: 5..9 = v1, 12 = v12, >= 13 = v13', () => {
+  test('without the stored field: 5..9 = v1, 12 = v12; >= 13 needs the stored byte', () => {
     for (const v of [5, 7, 9]) expect(flagsLayoutOf({ storageVersion: v })).toBe(FLAGS_V1);
     expect(flagsLayoutOf({ storageVersion: 12 })).toBe(FLAGS_V12);
     expect(FLAGS_V13_FIRST_VERSION).toBe(13);
-    for (const v of [13, 14, 15]) expect(flagsLayoutOf({ storageVersion: v })).toBe(FLAGS_V13);
-    expect(flagsLayoutOf({ flagsLayout: null, storageVersion: 13 })).toBe(FLAGS_V13);
+    // The v13 numbering is not inferable from the version: an upgraded pool reads flagsLayout 0
+    // until remapFlags, so a bare storageVersion >= 13 is refused (the back refuses it too).
+    for (const v of [13, 14, 15]) {
+      expect(() => flagsLayoutOf({ storageVersion: v })).toThrow('needs a served flagsLayout');
+    }
+    expect(() => flagsLayoutOf({ flagsLayout: null, storageVersion: 13 })).toThrow(
+      'needs a served flagsLayout',
+    );
+    // ...but a served byte still selects v13 at any version >= 13.
+    expect(flagsLayoutOf({ flagsLayout: FLAGS_LAYOUT_V13, storageVersion: 14 })).toBe(FLAGS_V13);
   });
 
   test('no silent v12 default: an unknown pair is refused', () => {
@@ -116,9 +124,25 @@ describe('decodeFlags', () => {
     expect(decodeFlags(volatileV13, FLAGS_V13).pegged).toBe(false);
     expect(decodeFlags(volatileV13, FLAGS_V13).coop).toBe(true);
     expect(decodeFlags(volatileV13, FLAGS_V13).swaps).toBe(true);
-    // v13 has no per-leg gates; a pool-wide gate is a separate read.
+    // v13 has no per-leg gates; with no pool-wide values they are unknown (null), never false.
     expect(decodeFlags(volatileV13, FLAGS_V13).depositGated).toBeNull();
     expect(decodeFlags(volatileV13, FLAGS_V13).swapGated).toBeNull();
+  });
+
+  test('v13 gates come from the pool-wide values, passed as input (not the word)', () => {
+    const word = FLAGS_V13.SWAP_ENABLED_BIT | FLAGS_V13.COOP_ENABLED_BIT;
+    const gated = decodeFlags(word, FLAGS_V13, { depositGated: true, swapGated: false });
+    expect(gated.depositGated).toBe(true);
+    expect(gated.swapGated).toBe(false);
+    const open = decodeFlags(word, FLAGS_V13, { depositGated: false, swapGated: false });
+    expect(open.depositGated).toBe(false);
+    // A v13 word carrying the v12 per-leg gate bits must NOT read them as gates: those bits are
+    // SWAP/GATE/depeg in v13. Only the pool-wide input answers the gate.
+    const v12GateBits = (1 << 9) | (1 << 10);
+    expect(decodeFlags(word | v12GateBits, FLAGS_V13).depositGated).toBeNull();
+    // v12 ignores the pool-wide input: its gates live in the word.
+    expect(decodeFlags(1 << 9, FLAGS_V12, { depositGated: false }).depositGated).toBe(true);
+    expect(decodeFlags(0, FLAGS_V12, { depositGated: true }).depositGated).toBe(false);
   });
 
   test('v13: SWAP also opens liability swaps (no bit of its own)', () => {

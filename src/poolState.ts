@@ -31,6 +31,8 @@ export interface PoolLegState {
   stale: boolean;
   ageMs: number;
   decimals: number;
+  /** RAW `getRiskFlags` word: decode with the pool's `flagsLayout` (`decodeFlags`), never a fixed
+   *  generation — the numbering moved at v13. */
   flags: number;
   reserves: bigint;
   liabilities: bigint;
@@ -60,7 +62,8 @@ export interface PoolStateEntry {
   /**
    * `PoolStorage.flagsLayout`: the numbering this pool's RAW leg words are written in (0 = v12,
    * 1 = v13). Null = not served (an older back); the caller falls back to `storageVersion`, never
-   * silently to v12. Note the back's `legs[].flags` are already canonicalized to v12 bits.
+   * silently to v12. `legs[].flags` are the RAW chain word: decode with this layout via
+   * `flagsLayoutOf` + `decodeFlags`, never through a hard-coded generation.
    */
   flagsLayout?: number | null;
   /**
@@ -68,6 +71,9 @@ export interface PoolStateEntry {
    * applicable (v12 has the per-leg `DEPOSIT_GATED_BIT` instead). Never defaulted to false.
    */
   depositGated?: boolean | null;
+  /** v13's pool-wide `swapGated()`: true = swaps gated, false = open; null = not served. Never
+   *  defaulted to false. Feed it to `decodeFlags` for a v13 leg's `swapGated`. */
+  swapGated?: boolean | null;
   /** null = not served: the caller refuses (or reads chain), never defaults to 0. */
   feeParams: { protoSharePct: number; flowCooldownSecs: number } | null;
   solvency: { cWad: bigint; ok: boolean; tollWad: bigint } | null;
@@ -89,6 +95,12 @@ const big = (v: unknown, k: string): bigint => {
 const int = (v: unknown, k: string): number => {
   if (!Number.isSafeInteger(v)) throw new Error(`pool state: ${k} not an integer`);
   return v as number;
+};
+/** A served boolean or absent/null; any other type is refused (never coerced to false). */
+const boolOrNull = (v: unknown, k: string): boolean | null => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "boolean") throw new Error(`pool state: ${k} not a boolean`);
+  return v;
 };
 type W = Record<string, unknown>;
 
@@ -152,14 +164,8 @@ export function parsePoolState(raw: unknown, chainId?: number): PoolStateSnapsho
           p.flagsLayout === undefined || p.flagsLayout === null
             ? null
             : int(p.flagsLayout, "flagsLayout"),
-        depositGated:
-          p.depositGated === undefined || p.depositGated === null
-            ? null
-            : typeof p.depositGated === "boolean"
-              ? p.depositGated
-              : (() => {
-                  throw new Error("pool state: depositGated not a boolean");
-                })(),
+        depositGated: boolOrNull(p.depositGated, "depositGated"),
+        swapGated: boolOrNull(p.swapGated, "swapGated"),
         feeParams: f
           ? {
               protoSharePct: int(f.protoSharePct, "protoSharePct"),

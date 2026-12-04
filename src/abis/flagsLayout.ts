@@ -9,11 +9,16 @@
  * The pool stores that generation in `PoolStorage.flagsLayout` (0 = v12 numbering, 1 = v13). A pool
  * upgraded to the v13 code reads 0 until its Safe batch runs `remapFlags`, so the STORED field, not
  * the deploy date, decides. `storageVersion` is only a fallback for a snapshot that did not carry
- * `flagsLayout`. Neither known nor unknown is defaulted to v12: an unreadable pair throws, exactly
- * as `storage.layoutOf` refuses a version it has no slot table for.
+ * `flagsLayout`, and only where the numbering is unambiguous: 5..9 = v1, 12 = v12. A `storageVersion
+ * >= 13` with no served `flagsLayout` THROWS — the back refuses it too, because the v13 numbering is
+ * not inferable from the version alone (an upgraded pool reads `flagsLayout` 0 until `remapFlags`).
+ * Neither known nor unknown is defaulted to v12: an unreadable pair throws, exactly as
+ * `storage.layoutOf` refuses a version it has no slot table for.
  *
- * A back-served word is a different caller: the indexer folds every v13 word back into the v12
- * numbering (`canonical_flags`), so those words decode under {@link FLAGS_V12} even on a v13 pool.
+ * A back-served leg word is raw too: `/v1/pools/state` serves `legs[].flags` exactly as the chain
+ * wrote it, so it decodes under the pool's served `flagsLayout` (`flagsLayoutOf`), never a fixed
+ * generation. The pool also serves `depositGated`/`swapGated`; pass them to {@link decodeFlags} for a
+ * v13 word, whose gates left the leg for the pool.
  */
 import { FLAGS_V12 as FLAGS_V12_PUBLISHED, FLAGS_V13 } from './flagsLayout.generated.js';
 
@@ -71,8 +76,8 @@ export const FLAGS_V1 = {
 export const FLAGS_LAYOUT_V12 = 0;
 export const FLAGS_LAYOUT_V13 = 1;
 
-/** First `storageVersion` whose code writes the v13 word. Only a fallback when the snapshot has
- *  no `flagsLayout`; the stored per-pool field always wins. */
+/** First `storageVersion` whose code writes the v13 word. The version alone is NOT enough to pick
+ *  the layout at or above it: the stored per-pool `flagsLayout` must be served. */
 export const FLAGS_V13_FIRST_VERSION = 13;
 
 export type FlagsLayout = typeof FLAGS_V1 | typeof FLAGS_V12 | typeof FLAGS_V13;
@@ -90,8 +95,10 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInt
  * The layout a pool's raw flag word is written in.
  *
  * The stored `flagsLayout` byte decides; a byte that is present but not 0/1 throws rather than
- * guessing. Without it, fall back to `storageVersion`: 5..9 = v1, 12 = v12, >= 13 = v13. Anything
- * else (retired 2..4/10/11, NaN, absent) throws, mirroring `storage.layoutOf`: a word is never read
+ * guessing. Without it, fall back to `storageVersion` only where the numbering is unambiguous:
+ * 5..9 = v1, 12 = v12. A `storageVersion >= 13` with no stored byte throws — the v13 numbering
+ * cannot be inferred from the version, and the back refuses the same snapshot. Anything else
+ * (retired 2..4/10/11, NaN, absent) throws too, mirroring `storage.layoutOf`: a word is never read
  * through another layout's bits.
  */
 export function flagsLayoutOf(input?: FlagsLayoutInput): FlagsLayout {
@@ -105,7 +112,10 @@ export function flagsLayoutOf(input?: FlagsLayoutInput): FlagsLayout {
   if (isInt(v)) {
     if (v >= 5 && v <= 9) return FLAGS_V1;
     if (v === 12) return FLAGS_V12;
-    if (v >= FLAGS_V13_FIRST_VERSION) return FLAGS_V13;
+    if (v >= FLAGS_V13_FIRST_VERSION)
+      throw new Error(
+        `pool storageVersion ${v}: needs a served flagsLayout (v13 numbering is not inferable from the version)`,
+      );
   }
   throw new Error(`pool storageVersion ${String(v)}: no flag-word layout`);
 }
@@ -127,9 +137,9 @@ export interface DecodedFlags {
   flash: boolean;
   coop: boolean;
   exotic: boolean;
-  /** Per-leg deposit gate; null at v13, where the gate is pool-wide (`depositGated()`). */
+  /** Per-leg deposit gate (v1/v12); at v13 the gate is pool-wide — pass {@link PoolGates}. */
   depositGated: boolean | null;
-  /** Per-leg swap gate; null at v13, where the gate is pool-wide (`swapGated()`). */
+  /** Per-leg swap gate (v1/v12); at v13 the gate is pool-wide — pass {@link PoolGates}. */
   swapGated: boolean | null;
   pegged: boolean;
   classRows: boolean | null;
@@ -139,12 +149,27 @@ export interface DecodedFlags {
 }
 
 /**
+ * v13's pool-wide `depositGated()` / `swapGated()`: the gates left the leg word for the pool. Supply
+ * them from the pool's served state so {@link decodeFlags} can answer on a v13 word; absent = null
+ * (unknown), never defaulted to false.
+ */
+export interface PoolGates {
+  depositGated?: boolean | null;
+  swapGated?: boolean | null;
+}
+
+/**
  * Decode a RAW leg flag word (`getAsset`/`getRiskFlags`) under the layout it was read in. Passing
  * the word and its layout together is what stops a word from one snapshot being read through the
- * other's bits. A back-served (already v12-canonicalized) word passes {@link FLAGS_V12}.
+ * other's bits. A back-served word is raw too: decode it with the pool's served `flagsLayout`
+ * (`flagsLayoutOf`), never with a hard-coded generation.
+ *
+ * At v13 the per-leg gate bits no longer exist: `depositGated`/`swapGated` come from the pool-wide
+ * `PoolGates` (pass the pool's served `depositGated()`/`swapGated()`); with no `gates` they are null.
  */
-export function decodeFlags(word: number, layout: FlagsLayout): DecodedFlags {
+export function decodeFlags(word: number, layout: FlagsLayout, gates?: PoolGates): DecodedFlags {
   const b = bitsOf(layout);
+  const v13 = layout === FLAGS_V13;
   const bit = (name: string): boolean | null => {
     const m = b[name];
     return m === undefined ? null : (word & m) !== 0;
@@ -167,8 +192,8 @@ export function decodeFlags(word: number, layout: FlagsLayout): DecodedFlags {
     flash: on('FLASH_ENABLED_BIT'),
     coop: on('COOP_ENABLED_BIT'),
     exotic: on('TOKEN_EXOTIC_BIT'),
-    depositGated: bit('DEPOSIT_GATED_BIT'),
-    swapGated: bit('SWAP_GATED_BIT'),
+    depositGated: v13 ? (gates?.depositGated ?? null) : bit('DEPOSIT_GATED_BIT'),
+    swapGated: v13 ? (gates?.swapGated ?? null) : bit('SWAP_GATED_BIT'),
     pegged: on('PEGGED_BIT'),
     classRows: bit('CLASS_ROWS_BIT'),
     staleGrace: bit('STALE_GRACE_BIT'),
