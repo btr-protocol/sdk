@@ -10,7 +10,6 @@ import { encodeFn } from '../eth/abi';
 import { keccak256 } from '../eth/index';
 import type { Eip1193Provider } from '../eth/types';
 import {
-  decodeCurve,
   MARK_STORE_V5,
   MARK_STORE_V10,
   MARK_WORD_V4,
@@ -24,6 +23,7 @@ import {
   curvePointer,
   curveSlot,
   decodeClassHead,
+  decodeCurve,
   decodeCustody,
   decodeLegOracle,
   decodeMarkWord,
@@ -1164,5 +1164,17 @@ describe('decodeCurve on back-served words', () => {
     expect(decodeCurve([0n])).toBeNull();
     expect(decodeCurve([6n])).toBeNull();
     expect(decodeCurve([0x100n])).toBeNull(); // bits set, no segments
+  });
+
+  test('a header the chain could not write is null (NUQuarticLib bounds)', () => {
+    const pad = (m: number) => Array.from({ length: 2 * m }, () => 0n);
+    const at = (m: number, bs: number[]) =>
+      bs.reduce((h, b, j) => h | (BigInt(b) << BigInt(8 + 16 * j)), BigInt(m));
+    expect(decodeCurve([15n, ...pad(15)])).toBeNull(); // m past MAX_SEGS
+    expect(decodeCurve([-1n, ...pad(255)])).toBeNull(); // negative header
+    expect(decodeCurve([at(2, [10_000]), ...pad(2)])).toBeNull(); // interior edge at BPS
+    expect(decodeCurve([at(3, [5000, 3000]), ...pad(3)])).toBeNull(); // edges going down
+    expect(decodeCurve([at(2, [0]), ...pad(2)])).toBeNull(); // interior edge at 0
+    expect(decodeCurve([at(2, [5000]), ...pad(2)])?.boundaries).toEqual([5000, 10_000]);
   });
 });
