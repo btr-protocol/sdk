@@ -8,6 +8,21 @@ bun run typecheck
 bun run test          # test/solidity-mirror reads BTR_DEX_EVM_SRC (dex-evm sources)
 ```
 
+Local runs need the pinned siblings CI clones (`.github/workflows/test.yml`). The `../dex-evm`
+defaults are wrong on a checkout at dex-evm main (v13 numbering fails the v12 checks), so pin:
+
+- `BTR_DEX_EVM_SRC`: dex-evm at 3b832825, read by `test/solidity-mirror.test.ts` (default
+  `../dex-evm`). It reads `shared` beside this repo (`../shared`), whose enums must match
+  ccebe7e9 (that tree's `SHARED_REF`).
+- `BTR_DEX_EVM` (same 3b832825) and `BTR_DEX_EVM_V13` (e3472d0f, no default): read by
+  `scripts/gen-constants.ts`, which `fetch-abis` runs. `tools/consts.py` resolves `shared` as the
+  checkout's own sibling, so put `shared` at ccebe7e9 beside both.
+
+```bash
+BTR_DEX_EVM=<3b832825> BTR_DEX_EVM_V13=<e3472d0f> bun scripts/gen-constants.ts && git diff --exit-code src/abis
+BTR_DEX_EVM_SRC=<3b832825> bun test test/solidity-mirror.test.ts
+```
+
 The BTR contracts are closed source; the SDK ships no contract source and talks to the deployed
 protocol through the backend API and standard EVM JSON-RPC.
 
