@@ -1,13 +1,23 @@
-/** Regenerate `src/abis/solidity.generated.ts` from `dex-evm/abi/constants.json`.
+/** Regenerate `src/abis/solidity.generated.ts` from dex-evm `tools/consts.py`.
  *
- *   bun run fetch-abis                         # sibling ../dex-evm when present
- *   BTR_DEX_EVM=../dex-evm bun scripts/gen-constants.ts
+ *   bun run fetch-abis                         # siblings ../dex-evm (v12) and BTR_DEX_EVM_V13
+ *   BTR_DEX_EVM=<dex-evm @ 3b832825> BTR_DEX_EVM_V13=<dex-evm @ e3472d0f> bun scripts/gen-constants.ts
  *
  * solc keeps neither enum ordinals nor `internal constant` values in an ABI, so this surface
  * cannot ride the getAbi path `fetch-abis.ts` uses. It was hand-maintained instead, and the file
  * said `.generated` while carrying a "MAINTAINED BY HAND" header — eight copies of one flag bit
- * across five repos, found drifting once per audit. dex-evm now publishes them from its own
- * sources (`tools/consts.py`, covered by `tools/abi-gen.py --check`); this reads that file.
+ * across five repos, found drifting once per audit. dex-evm publishes them from its own sources:
+ * `tools/consts.py` evaluates the declaring .sol, and this runs it on each checkout (never the
+ * committed `abi/constants.json`, which goes stale between pins).
+ *
+ * Two generations. The top-level constants are v12, the numbering every reader here speaks:
+ * BTR_DEX_EVM is dex-evm 3b832825, the tree that recorded the live poolImpl 0x997d3716…
+ * (codehash 0x2c5b8c76…, `deployments/143-v2.impl-hashes`; its bytecode carries that tree's
+ * `MarkP8Lib.CONF_FINE` and `KNOWN_FLAGS_MASK` 0xFFFF). `FLAGS_V13` is the raw `Asset.flags`
+ * numbering of a storageVersion-14 pool: BTR_DEX_EVM_V13 is dex-evm e3472d0f, the source of the
+ * v14 impl M2 installs (f8a3e6e4). Read a v14 word through `canonicalFlags` (src/pool/flags.ts),
+ * never through the v12 names. Each checkout is checked against the generation it claims, before
+ * anything is written.
  *
  * The OUTPUT IS COMMITTED, unlike `Pool.ts`: a fresh clone (front's Docker build via `SDK_REF`)
  * has no `dex-evm` sibling, and a build that silently emitted no constants would typecheck and
@@ -21,7 +31,7 @@ import { $ } from 'bun';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dexEvm = process.env.BTR_DEX_EVM ?? join(root, '..', 'dex-evm');
-const source = join(dexEvm, 'abi', 'constants.json');
+const source = join(dexEvm, 'tools', 'consts.py');
 const out = join(root, 'src', 'abis', 'solidity.generated.ts');
 const storeSource = join(dexEvm, 'abi', 'MarkStoreP8.json');
 const storeOut = join(root, 'src', 'abis', 'MarkStore.ts');
@@ -29,6 +39,46 @@ const storeOut = join(root, 'src', 'abis', 'MarkStore.ts');
 if (!existsSync(source)) {
   console.log(`gen-constants: ${source} absent — keeping the committed mirror`);
   process.exit(0);
+}
+
+type Consts = {
+  enums: Record<string, Record<string, number>>;
+  delays: Record<string, Record<string, number>>;
+  flags: Record<string, number>;
+  pool: Record<string, number>;
+  pricing: Record<string, number>;
+  perms: Record<string, number>;
+};
+/** `tools/consts.py` run in `dir` (it resolves `../shared` itself): JSON on stdout. */
+const consts = async (dir: string): Promise<Consts> => {
+  const py =
+    'import sys; sys.path.insert(0, "tools"); import consts; sys.stdout.write(consts.build())';
+  const r = await $`python3 -B -c ${py}`.cwd(dir).quiet().nothrow();
+  if (r.exitCode !== 0) {
+    throw new Error(
+      `gen-constants: tools/consts.py failed in ${dir}: ${r.stderr.toString().trim()}`,
+    );
+  }
+  return JSON.parse(r.stdout.toString());
+};
+const c = await consts(dexEvm);
+// v12 numbering: STALE_GRACE_BIT is bit 2 and there is no FLAGS_LAYOUT. dex-evm main is v13.
+if (c.flags.FLAGS_LAYOUT !== undefined || c.flags.STALE_GRACE_BIT !== 4) {
+  throw new Error(
+    `gen-constants: ${dexEvm} is not the v12 numbering (STALE_GRACE_BIT ${c.flags.STALE_GRACE_BIT}); point BTR_DEX_EVM at dex-evm 3b832825`,
+  );
+}
+const v13Dir = process.env.BTR_DEX_EVM_V13;
+if (!v13Dir) {
+  throw new Error(
+    'gen-constants: BTR_DEX_EVM_V13 is unset; point it at dex-evm e3472d0f (no default: the v12 sibling would emit v12 bits as v13)',
+  );
+}
+const c13 = await consts(v13Dir);
+if (c13.flags.FLAGS_LAYOUT !== 1 || c13.flags.STALE_GRACE_BIT !== 16) {
+  throw new Error(
+    `gen-constants: ${v13Dir} is not the v13 numbering (FLAGS_LAYOUT ${c13.flags.FLAGS_LAYOUT}); point BTR_DEX_EVM_V13 at dex-evm e3472d0f`,
+  );
 }
 
 // The launch mark store's (P8) push + lane-governance surface (halt/unhalt/register/reanchor/
@@ -43,17 +93,7 @@ if (existsSync(storeSource)) {
   console.log('gen-constants: wrote src/abis/MarkStore.ts');
 }
 
-type Consts = {
-  enums: Record<string, Record<string, number>>;
-  delays: Record<string, Record<string, number>>;
-  flags: Record<string, number>;
-  pool: Record<string, number>;
-  pricing: Record<string, number>;
-  perms: Record<string, number>;
-};
-const c: Consts = JSON.parse(readFileSync(source, 'utf8'));
-
-/** Docs are per-enum and live HERE: `constants.json` carries values, not prose. */
+/** Docs are per-enum and live HERE: `consts.py` emits values, not prose. */
 const ENUM_DOC: Record<string, string> = {
   OpType:
     'Second arg of `Admin.requestOp` / `execute` / `cancelOp`. Grouped by timelock tier, so a member added to a group SHIFTS every ordinal after it.',
@@ -65,14 +105,14 @@ const ENUM_DOC: Record<string, string> = {
 };
 
 const lines: string[] = [
-  '// GENERATED from dex-evm/abi/constants.json by `bun scripts/gen-constants.ts`. Do not edit.',
+  '// GENERATED from dex-evm tools/consts.py (v12: 3b832825, FLAGS_V13: e3472d0f) by `bun scripts/gen-constants.ts`. Do not edit.',
   '',
   '/**',
   ' * Solidity enum ordinals and internal constants',
   ' * @module @btr-protocol/sdk/abis',
   ' *',
   ' * solc keeps neither in the ABI, so neither can be fetched the way `POOL_ABI` is. dex-evm',
-  ' * publishes them from its own sources as `abi/constants.json`; this file is that JSON, typed.',
+  ' * publishes them from its own sources via `tools/consts.py`; this file is that output, typed.',
   ' * `test/solidity-mirror.test.ts` re-parses the declaring `.sol` and fails on any divergence.',
   ' */',
   '',
@@ -132,6 +172,15 @@ for (const op of ['UPDATE_TREASURY', 'UPDATE_FEES', 'UPDATE_POOL_ADMIN', 'UPDATE
   lines.push(`  OpType.${op},`);
 }
 lines.push('];');
+lines.push('');
+lines.push(
+  '/** Raw `Asset.flags` bits of a storageVersion-14 pool (`PoolConstantsLib` FLAGS_LAYOUT 1, dex-evm e3472d0f). NOT the numbering above: fold a v14 word with `canonicalFlags` before reading it through any v12 name. */',
+);
+lines.push('export const FLAGS_V13 = {');
+for (const [k, v] of Object.entries(c13.flags)) {
+  if (typeof v === 'number') lines.push(`  ${k}: ${v},`);
+}
+lines.push('} as const;');
 
 writeFileSync(out, `${lines.join('\n')}\n`);
 console.log(`gen-constants: wrote src/abis/solidity.generated.ts from ${source}`);
