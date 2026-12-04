@@ -136,10 +136,42 @@ lines.push('];');
 writeFileSync(out, `${lines.join('\n')}\n`);
 console.log(`gen-constants: wrote src/abis/solidity.generated.ts from ${source}`);
 
+// Flag layouts by storage generation; `flagsLayout` (src/abis/flagsLayout.ts) picks one per pool.
+// v12 is THIS source (the pinned release: the live layout, so BTR_DEX_EVM must point at it); v14 is
+// `BTR_DEX_EVM_V14`, default the sibling. Each source is checked against the layout it claims, so a
+// checkout on the wrong side fails here instead of writing bits from the other layout.
+const flagsOut = join(root, 'src', 'abis', 'flagsLayout.generated.ts');
+const v14Source = join(process.env.BTR_DEX_EVM_V14 ?? dexEvm, 'abi', 'constants.json');
+if (c.flags.FLAGS_LAYOUT !== undefined) {
+  throw new Error(`gen-constants: ${source} is a v14+ checkout; pin BTR_DEX_EVM to the v12 release`);
+}
+const c14: Consts = JSON.parse(readFileSync(v14Source, 'utf8'));
+if (c14.flags.FLAGS_LAYOUT !== 1) throw new Error(`gen-constants: ${v14Source} has no FLAGS_LAYOUT = 1`);
+const flagWords = (values: Record<string, number>): string[] =>
+  Object.entries(values)
+    .filter(([, v]) => typeof v === 'number')
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `  ${k}: ${v},`);
+writeFileSync(
+  flagsOut,
+  [
+    '// GENERATED from dex-evm/abi/constants.json (v12 and v14 checkouts) by `bun scripts/gen-constants.ts`. Do not edit.',
+    '/** Flag-word bits per storage generation. Read through `flagsLayout`, never by name. */',
+    'export const FLAGS_V12 = {',
+    ...flagWords(c.flags),
+    '} as const;',
+    'export const FLAGS_V14 = {',
+    ...flagWords(c14.flags),
+    '} as const;',
+    '',
+  ].join('\n'),
+);
+console.log(`gen-constants: wrote src/abis/flagsLayout.generated.ts (v12 ${source}, v14 ${v14Source})`);
+
 // Same posture `fetch-abis.ts` takes: the output is committed, so it has to satisfy `biome check`,
 // but biome may be absent in a Docker build layer — warn, never throw.
 try {
-  await $`bunx biome format --write ${[out, storeOut].filter((f) => existsSync(f))}`
+  await $`bunx biome format --write ${[out, storeOut, flagsOut].filter((f) => existsSync(f))}`
     .cwd(root)
     .quiet();
 } catch {
