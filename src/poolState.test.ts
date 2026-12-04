@@ -68,6 +68,19 @@ describe("parsePoolState", () => {
     expect(p.feeParams).toBeNull();
     expect(p.solvency).toBeNull();
   });
+  test("flagsLayout/depositGated: served values pass, absent stay null (never v12 / false)", () => {
+    const s = parsePoolState(body([pool({ flagsLayout: 1, depositGated: true })]));
+    expect(s.pools[0].flagsLayout).toBe(1);
+    expect(s.pools[0].depositGated).toBe(true);
+    const absent = parsePoolState(body()).pools[0];
+    expect(absent.flagsLayout).toBeNull();
+    expect(absent.depositGated).toBeNull();
+    const legen = parsePoolState(body([pool({ flagsLayout: 0, storageVersion: 12 })]));
+    expect(legen.pools[0].flagsLayout).toBe(0);
+  });
+  test("a non-boolean depositGated is refused", () => {
+    expect(() => parsePoolState(body([pool({ depositGated: 1 })]))).toThrow("depositGated");
+  });
   test("a number where a decimal string belongs is refused", () => {
     expect(() => parsePoolState(body([pool({ legs: [leg({ reserves: 1 })] })]))).toThrow(
       "reserves",
