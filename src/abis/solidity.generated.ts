@@ -1,11 +1,11 @@
-// GENERATED from dex-evm/abi/constants.json by `bun scripts/gen-constants.ts`. Do not edit.
+// GENERATED from dex-evm tools/consts.py (v12: 3b832825, FLAGS_V13: e3472d0f) by `bun scripts/gen-constants.ts`. Do not edit.
 
 /**
  * Solidity enum ordinals and internal constants
  * @module @btr-protocol/sdk/abis
  *
  * solc keeps neither in the ABI, so neither can be fetched the way `POOL_ABI` is. dex-evm
- * publishes them from its own sources as `abi/constants.json`; this file is that JSON, typed.
+ * publishes them from its own sources via `tools/consts.py`; this file is that output, typed.
  * `test/solidity-mirror.test.ts` re-parses the declaring `.sol` and fails on any divergence.
  */
 
@@ -34,6 +34,7 @@ export const OpType = {
   UPDATE_POOL_ADMIN: 13,
   UPDATE_CLASS_RISK: 14,
   UPDATE_SWAP_GATE: 15,
+  UPDATE_FEE_FLOOR: 16,
 } as const;
 export type OpType = (typeof OpType)[keyof typeof OpType];
 
@@ -82,11 +83,12 @@ export const GATE_MASK = 1536;
 export const HALT_BIT = 1;
 export const HALT_MASK = 1;
 export const HALT_SETTABLE_MASK = 1;
-export const HOOK_FLAGS_MASK = 1;
+export const HOOK_FLAGS_MASK = 9;
 export const HOOK_PRE_OUTFLOW = 1;
-export const KNOWN_FLAGS_MASK = 65531;
+export const KNOWN_FLAGS_MASK = 65535;
 export const LIABILITY_SWAP_ENABLED_BIT = 32;
 export const PEGGED_BIT = 8;
+export const STALE_GRACE_BIT = 4;
 export const SWAP_ENABLED_BIT = 16;
 export const SWAP_GATED_BIT = 1024;
 export const TOKEN_EXOTIC_BIT = 256;
@@ -99,13 +101,14 @@ export const INDEX_REASON_YIELD = 1;
 export const MAX_CONFIDENCE_HALT_BPS = 1000;
 export const MAX_DISPERSION_PBPS = 900000;
 export const MIN_KAPPA_COV_BPS = 50;
-export const MIN_KAPPA_COV_BPS_PEGGED = 10;
+export const MIN_KAPPA_COV_BPS_PEGGED = 2;
 export const ORACLE_MODE_EXTERNAL = 0;
 export const ORACLE_MODE_INTERNAL = 1;
 export const QUOTE_UNIT_ANCHOR = 0;
 export const QUOTE_UNIT_UOA = 1;
 
 // Staleness (PricingLib).
+export const MAX_STALE_GRACE_FLAGGED_SECS = 10;
 export const MAX_STALE_GRACE_SECS = 3;
 export const STALE_Z = 472;
 
@@ -140,3 +143,31 @@ export const POOL_SCOPED_OPS: readonly OpType[] = [
   OpType.UPDATE_POOL_ADMIN,
   OpType.UPDATE_SWAP_GATE,
 ];
+
+/** Raw `Asset.flags` bits of a storageVersion-14 pool (`PoolConstantsLib` FLAGS_LAYOUT 1, dex-evm e3472d0f). NOT the numbering above: fold a v14 word with `canonicalFlags` before reading it through any v12 name. */
+export const FLAGS_V13 = {
+  CLASS_ROWS_BIT: 128,
+  COOP_ENABLED_BIT: 8,
+  DEPEG_MASK: 7680,
+  DEPEG_SHIFT: 9,
+  ENABLE_MASK: 14,
+  FEED_HALT_BIT: 1,
+  FLAGS_LAYOUT: 1,
+  FLASH_ENABLED_BIT: 4,
+  GATE_ALL: 3,
+  GATE_DEPOSITS: 2,
+  GATE_SWAPS: 1,
+  HALT_BIT: 1,
+  HALT_MASK: 1,
+  HALT_SETTABLE_MASK: 1,
+  HOOK_FLAGS_MASK: 1,
+  HOOK_PRE_OUTFLOW: 1,
+  KNEE_BIT: 256,
+  KNOWN_FLAGS_MASK: 8191,
+  LANE_COOP: 2048,
+  LANE_DEPOSIT: 512,
+  PEGGED_BIT: 32,
+  STALE_GRACE_BIT: 16,
+  SWAP_ENABLED_BIT: 2,
+  TOKEN_EXOTIC_BIT: 64,
+} as const;
