@@ -52,7 +52,8 @@ jobs:
           }
           sib back abis 22e7ac1a6527ebbe3191c0d5a2ed9196f2e1ed60
           # tools/consts.py is what gen-constants runs: the constants come from the pinned .sol, not a json.
-          sib dex-evm src abi tools deployments 8bb1d40a011ceb05ee8bda1e6ba2aff7859ed1c0
+          # test/proto: the cov replay vectors (src/pool/covLaw.test.ts) hard-fail in CI when absent.
+          sib dex-evm src abi tools deployments test/proto 8bb1d40a011ceb05ee8bda1e6ba2aff7859ed1c0
           sib shared evm/src ccebe7e9ee623a29ecaf119b90fe41a18b112b01
           # v13 (next generation) from dex-evm main, pinned to the SHA main pointed at when this was set.
           g clone -q --filter=blob:none --no-checkout "https://github.com/btr-protocol/dex-evm" ../dex-evm-v13
