@@ -26,7 +26,9 @@ export interface PoolGates {
   depositGated: boolean;
 }
 
-/** The v12 depeg code sits at `Asset.flags` 12..15 (`DEPEG_STEP_BPS` codes; v13 moved it to 9..12). */
+/** The v12 depeg code sits at `Asset.flags` 12..15 (`DEPEG_STEP_BPS` codes; v13 moved it to 9..12).
+ *  Not in the generated surface (`tools/consts.py` emits no v12 DEPEG_*); same `<< 12` as back
+ *  `crates/common/src/flags.rs:70` (`v12_of_v13`) and its v12 `DEPEG_MASK` 0xF000. */
 const V12_DEPEG_SHIFT = 12;
 
 /** v13 bit → v12 bits. v13 SWAP also opens liability swaps and cross exits, so it sets both v12
@@ -56,12 +58,18 @@ export function v12FlagsOfV13(word: number, gates: PoolGates): number {
 
 /** A leg's raw `Asset.flags` as the v12-numbered word every sdk predicate reads. storageVersion 14
  *  folds through {@link v12FlagsOfV13} and needs the pool's gates: without them the word is unknown
- *  (`undefined`, never a guess from v12 bits). Every other version passes through unchanged. */
+ *  (`undefined`, never a guess from v12 bits). A version above 14 is an unknown future layout:
+ *  `undefined` (fail closed). Everything below 14 passes through unchanged, as front
+ *  `src/lib/poolVersion.ts` `canonicalFlags` does: v1 (5..9) and 12 are v12-numbered words, and
+ *  0 (a back that predates the field), 10, 11 and 13 reach here only as words the back already
+ *  served (the front's `poolLayoutOf` refuses them before any chain read). Divergence: the front
+ *  still passes > 14 through. */
 export function canonicalFlags(
   raw: number,
   storageVersion: number,
   gates?: PoolGates,
 ): number | undefined {
-  if (storageVersion !== 14) return raw;
+  if (storageVersion > 14) return undefined;
+  if (storageVersion < 14) return raw;
   return gates ? v12FlagsOfV13(raw, gates) : undefined;
 }
