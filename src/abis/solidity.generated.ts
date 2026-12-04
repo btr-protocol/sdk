@@ -1,4 +1,4 @@
-// GENERATED from dex-evm/abi/constants.json by `bun scripts/gen-constants.ts`. Do not edit.
+// GENERATED from dex-evm tools/consts.py by `bun scripts/gen-constants.ts`. Do not edit.
 // Generation: the v12 source (dex-evm 8bb1d40a, the live poolImpl). v13 bits: flagsLayout.generated.ts.
 
 /**
@@ -6,7 +6,7 @@
  * @module @btr-protocol/sdk/abis
  *
  * solc keeps neither in the ABI, so neither can be fetched the way `POOL_ABI` is. dex-evm
- * publishes them from its own sources as `abi/constants.json`; this file is that JSON, typed.
+ * publishes them from its own sources via `tools/consts.py`; this file is that output, typed.
  * `test/solidity-mirror.test.ts` re-parses the declaring `.sol` and fails on any divergence.
  */
 

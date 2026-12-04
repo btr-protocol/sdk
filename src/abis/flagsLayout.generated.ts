@@ -1,4 +1,4 @@
-// GENERATED from dex-evm/abi/constants.json by `bun scripts/gen-constants.ts`. Do not edit.
+// GENERATED from dex-evm tools/consts.py by `bun scripts/gen-constants.ts`. Do not edit.
 /** Flag-word bits per storage generation. FLAGS_V12 = dex-evm 8bb1d40a (the live poolImpl generation); FLAGS_V13 = dex-evm main (next generation, not yet live). Read through `flagsLayoutOf`, never by name. */
 export const FLAGS_V12 = {
   CLASS_ROWS_BIT: 128,
