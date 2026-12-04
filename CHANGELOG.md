@@ -33,6 +33,18 @@ The SDK is the single gateway for every BTR API read, chain read and write (fron
 - `fetchActivity` passes the live `after=<tsMs>:<block>:<logIndex>` forward cursor (rows carry
   `block`, replies `nextAfter`).
 - `fetchPoolParams`, `fetchDensity`, `fetchOraclePush` take a wire type parameter `<R>`.
+- `canonicalFlags(raw, storageVersion, gates?)` and `v12FlagsOfV13` (`/pool`): a leg's raw
+  `Asset.flags` in the v12 numbering. storageVersion 14 folds its v13 word with the pool-wide
+  gates (`undefined` without them); above 14 is `undefined` (unknown layout); below 14 passes
+  through, as the front's does. `FLAGS_V13` (`/abis`): the raw v14 bit numbering (dex-evm e3472d0f).
+
+### Fixed
+
+- `solidity.generated.ts` regenerated from the live v12 tree (dex-evm 3b832825) instead of a stale
+  `abi/constants.json`: `KNOWN_FLAGS_MASK` 65531 -> 65535, `MIN_KAPPA_COV_BPS_PEGGED` 10 -> 2;
+  newly exported `OpType.UPDATE_FEE_FLOOR` (16), `STALE_GRACE_BIT` (4),
+  `MAX_STALE_GRACE_FLAGGED_SECS` (10). `HOOK_FLAGS_MASK` stays 1: the live linked PoolConfigLib
+  (0x22169178…) accepts `HOOK_PRE_OUTFLOW` only, not the pin source's 9.
 
 ### Changed (breaking)
 - `send()` is the one writer for wallets too: `opts.stack` (a `SendStack`) carries a wallet UI's hooks (EIP-5792 `wallet_sendCalls` bundle with sequential fallback, preflight, per-call `sendOne` given the only `Broadcast`). `batchModeOf`, `canBundle`, `sendCallsParams`, `isBatchRefused`, `strandingNotice` move here from the front.
