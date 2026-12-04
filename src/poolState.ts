@@ -46,7 +46,9 @@ export interface PoolLegRead extends PoolLegBase {
   deadSeedPow10: number;
   curveId: number;
   minFeePbps: number;
-  /** undefined = the leg has no LP token (not an LP leg). */
+  /** undefined on a fresh leg = no LP token (not an LP leg). The back sends null both for a leg with no
+   *  LP token and for an lpToken read that failed; only `stale` tells them apart, so a null lpToken on a
+   *  stale leg parses as unread ({@link PoolLegUnread}), never as "not an LP leg". */
   lpToken?: Hex;
   lpTotalSupply?: bigint;
   hook: { flags: number; target: Hex } | null;
@@ -118,9 +120,12 @@ function parseLeg(l: W): PoolLegState {
   const snapshotBlock = int(l.snapshotBlock, "snapshotBlock");
   const stale = l.stale !== false;
   // Unread = a field above is null (the back did not read it exactly), or the leg is an LP leg
-  // (lpToken set) with a null LP supply: the LP exit path needs both age and supply.
+  // (lpToken set) with a null LP supply: the LP exit path needs both age and supply, or a stale leg
+  // with a null lpToken (a failed lpToken read and "no LP token" are the same null on the wire).
   const unread =
-    READ_FIELDS.some((k) => l[k] == null) || (l.lpToken != null && l.lpTotalSupply == null);
+    READ_FIELDS.some((k) => l[k] == null) ||
+    (l.lpToken != null && l.lpTotalSupply == null) ||
+    (l.lpToken == null && stale);
   if (unread) return { token, symbol, snapshotBlock, stale, unread: true };
   return {
     token,

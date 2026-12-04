@@ -120,6 +120,19 @@ describe("parsePoolState", () => {
     expect(a.lpToken).toBeUndefined();
     expect(a.lpTotalSupply).toBeUndefined();
   });
+  test("a null lpToken on a stale leg is unread: a failed read, not 'no LP token'", () => {
+    const [staleNull, staleLp] = parsePoolState(
+      body([
+        pool({
+          legs: [leg({ lpToken: null, lpTotalSupply: null, stale: true }), leg({ stale: true })],
+        }),
+      ]),
+    ).pools[0].legs;
+    expect(staleNull.unread).toBe(true);
+    expect("lpToken" in staleNull).toBe(false);
+    // A stale leg whose lpToken did read stays a read (stale) leg.
+    expect(read(staleLp).lpToken).toBe("0xdb8b343bb0c89ccf34862d0f33351d60fca9b19d");
+  });
   test("LP leg with null ageMs or null lpTotalSupply is unread", () => {
     const [noAge, noSupply] = parsePoolState(
       body([pool({ legs: [leg({ ageMs: null }), leg({ lpTotalSupply: null })] })]),
