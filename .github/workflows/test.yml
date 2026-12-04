@@ -21,6 +21,9 @@ jobs:
   test:
     name: Bun tests + typecheck
     runs-on: ubuntu-latest
+    env:
+      # gen-constants (run by typecheck/test) emits FLAGS_V13 from this sibling; it has no default.
+      BTR_DEX_EVM_V13: ../dex-evm-v13
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -47,9 +50,18 @@ jobs:
             g -C "../$n" checkout -q "$sha"
           }
           sib back abis 22e7ac1a6527ebbe3191c0d5a2ed9196f2e1ed60
-          sib dex-evm src abi deployments 3cf36fae81945f59ccd46aba2360432b6a04f5f9
-          sib shared evm/src 1f2d4fc4b75658543ea33dc8abb571245a7cab11
+          # dex-evm 3b832825: the tree that recorded the live v12 poolImpl 0x997d3716 (its linked libraries
+          # and constants). tools/consts.py is what gen-constants runs; test/proto holds the cov vectors.
+          sib dex-evm src abi tools deployments test/proto 3b8328252e060420db439e3420d16b76008b9176
+          # shared at that tree's SHARED_REF (Role.FLASH_BORROWER; 1f2d4fc4 predates it).
+          sib shared evm/src ccebe7e9ee623a29ecaf119b90fe41a18b112b01
+          # v13 numbering (FLAGS_V13): e3472d0f, the source of the v14 impl M2 installs.
+          g clone -q --filter=blob:none --no-checkout "https://github.com/btr-protocol/dex-evm" ../dex-evm-v13
+          git -C ../dex-evm-v13 sparse-checkout set src tools
+          g -C ../dex-evm-v13 checkout -q e3472d0fb706c5ad28d0f0a3cca7649e47d0ae4a
       - run: bun install --frozen-lockfile
+      - name: Generated constants match the pins
+        run: bun scripts/gen-constants.ts && git diff --exit-code src/abis
       - run: bun run typecheck
       - run: bun test
       - run: bun run lint
