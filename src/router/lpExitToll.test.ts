@@ -78,18 +78,20 @@ function stub(
     const extra = Object.fromEntries((o.tolls ?? []).map((k) => [k, '0x0']));
     return {
       ok: true,
-      headers: new Headers(), text: async () => JSON.stringify(({
-        amount_out: hex(out),
-        gross_out: hex(out),
-        avg_price: WAD_HEX,
-        mid_price: WAD_HEX,
-        mark_price: WAD_HEX,
-        spread_pbps: 0,
-        cov_toll: '0x0',
-        proto_fee: '0x0',
-        lp_fee: hex(o.lpFee ? o.lpFee(out) : 0n),
-        ...extra,
-      })),
+      headers: new Headers(),
+      text: async () =>
+        JSON.stringify({
+          amount_out: hex(out),
+          gross_out: hex(out),
+          avg_price: WAD_HEX,
+          mid_price: WAD_HEX,
+          mark_price: WAD_HEX,
+          spread_pbps: 0,
+          cov_toll: '0x0',
+          proto_fee: '0x0',
+          lp_fee: hex(o.lpFee ? o.lpFee(out) : 0n),
+          ...extra,
+        }),
     };
   };
   return sent;
@@ -352,19 +354,21 @@ describe('F4: raw-unit payout never above the chain integer law', () => {
         chain = out - cT - dT;
         return {
           ok: true,
-          headers: new Headers(), text: async () => JSON.stringify(({
-            amount_out: hex(out),
-            gross_out: hex(out),
-            avg_price: WAD_HEX,
-            mid_price: WAD_HEX,
-            mark_price: WAD_HEX,
-            spread_pbps: 0,
-            cov_toll: '0x0',
-            proto_fee: '0x0',
-            lp_fee: '0x0',
-            c_toll: hex(cT),
-            debit_toll: hex(dT),
-          })),
+          headers: new Headers(),
+          text: async () =>
+            JSON.stringify({
+              amount_out: hex(out),
+              gross_out: hex(out),
+              avg_price: WAD_HEX,
+              mid_price: WAD_HEX,
+              mark_price: WAD_HEX,
+              spread_pbps: 0,
+              cov_toll: '0x0',
+              proto_fee: '0x0',
+              lp_fee: '0x0',
+              c_toll: hex(cT),
+              debit_toll: hex(dT),
+            }),
         };
       };
       const lp = 1_000 + rand() * 90_000;

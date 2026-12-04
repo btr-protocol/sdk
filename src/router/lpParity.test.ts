@@ -110,23 +110,31 @@ let current: Core | null = null;
 const stubFetch = () => {
   // @ts-expect-error stub fetch
   globalThis.fetch = async () => {
-    if (!current) return { ok: false, status: 422, headers: new Headers(), text: async () => JSON.stringify(({ reason: 'refused' })) };
+    if (!current)
+      return {
+        ok: false,
+        status: 422,
+        headers: new Headers(),
+        text: async () => JSON.stringify({ reason: 'refused' }),
+      };
     const c = current;
     return {
       ok: true,
-      headers: new Headers(), text: async () => JSON.stringify(({
-        amount_out: c.amountOut,
-        gross_out: c.grossOut,
-        debit_toll: c.debitToll,
-        c_toll: c.cToll,
-        mark_price: c.markPrice,
-        mid_price: c.markPrice,
-        avg_price: c.markPrice,
-        spread_pbps: 0,
-        cov_toll: '0x0',
-        proto_fee: '0x0',
-        lp_fee: '0x0',
-      })),
+      headers: new Headers(),
+      text: async () =>
+        JSON.stringify({
+          amount_out: c.amountOut,
+          gross_out: c.grossOut,
+          debit_toll: c.debitToll,
+          c_toll: c.cToll,
+          mark_price: c.markPrice,
+          mid_price: c.markPrice,
+          avg_price: c.markPrice,
+          spread_pbps: 0,
+          cov_toll: '0x0',
+          proto_fee: '0x0',
+          lp_fee: '0x0',
+        }),
     };
   };
 };

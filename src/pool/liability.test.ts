@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { buildLegV1 as buildLeg } from '../../test/legFixture.js';
-import { FLAGS_V12, FLAGS_V1, FLAGS_V13 } from '../abis/flagsLayout.js';
+import { FLAGS_V1, FLAGS_V12, FLAGS_V13 } from '../abis/flagsLayout.js';
 import type { PoolState } from '../amm/aimm.js';
 // bun test: pins the pool-level LP settlement mirror (LED-A) against the contract source:
 // PoolSolvencyLib.solvency/previewCap, PoolLiquidityLib.exitMu and swapLiability.
@@ -297,7 +297,11 @@ describe('quoteSwapLiabilityAsync (backend POST /v1/quote-path)', () => {
     // @ts-expect-error stub fetch
     globalThis.fetch = async (url: string, init: { body?: string }) => {
       calls.push({ url: String(url), body: JSON.parse(init.body ?? '{}') });
-      return { ok: true, headers: new Headers(), text: async () => JSON.stringify(quoteWire(5_000_000_000n)) };
+      return {
+        ok: true,
+        headers: new Headers(),
+        text: async () => JSON.stringify(quoteWire(5_000_000_000n)),
+      };
     };
     try {
       const state = balancedState();
@@ -337,7 +341,11 @@ describe('quoteSwapLiabilityAsync (backend POST /v1/quote-path)', () => {
 
   test('an under-covered in-leg in a whole pool settles at C = 1, not at its own 60%', async () => {
     // @ts-expect-error stub fetch
-    globalThis.fetch = async () => ({ ok: true, headers: new Headers(), text: async () => JSON.stringify(quoteWire(9_990_000_000n)) });
+    globalThis.fetch = async () => ({
+      ok: true,
+      headers: new Headers(),
+      text: async () => JSON.stringify(quoteWire(9_990_000_000n)),
+    });
     try {
       const state = balancedState(); // C = 1 across the pool
       const inLeg = legOf('AUDF', 600_000, 1_000_000); // the leg alone is 40% short
@@ -408,17 +416,19 @@ describe('backendConvert: one pool-shaped /quote-path per pair', () => {
       calls.push(JSON.parse(init.body ?? '{}'));
       return {
         ok: true,
-        headers: new Headers(), text: async () => JSON.stringify(({
-          amount_out: hex(outRaw),
-          gross_out: hex(outRaw),
-          avg_price: wad(1),
-          mid_price: wad(1),
-          mark_price: wad(mark),
-          spread_pbps: 0,
-          cov_toll: '0x0',
-          proto_fee: '0x0',
-          lp_fee: '0x0',
-        })),
+        headers: new Headers(),
+        text: async () =>
+          JSON.stringify({
+            amount_out: hex(outRaw),
+            gross_out: hex(outRaw),
+            avg_price: wad(1),
+            mid_price: wad(1),
+            mark_price: wad(mark),
+            spread_pbps: 0,
+            cov_toll: '0x0',
+            proto_fee: '0x0',
+            lp_fee: '0x0',
+          }),
       };
     };
     try {

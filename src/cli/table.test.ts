@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { POOL_ABI } from '../abis/Pool.js';
+import { depositCallData } from '../calldata.js';
 import { type AbiParameter, encodeAbiParameters, encodeFn } from '../eth/abi.js';
 import { ERC20_ABI } from '../eth/erc20.js';
 import type { Address } from '../eth/types.js';
-import { depositCallData } from '../calldata.js';
 import { buildSwapLiabilityCalls } from '../router/index.js';
 import { run } from './btr.ts';
 import { call, handle } from './mcp.ts';

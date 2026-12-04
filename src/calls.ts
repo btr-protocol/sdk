@@ -8,10 +8,10 @@
 import { FAUCET_ABI } from './abis/Faucet.js';
 import { POOL_ABI } from './abis/Pool.js';
 import type { BatchOp } from './abis/solidity.generated.js';
+import { withdrawCallData } from './calldata.js';
 import { type Abi, encodeFn } from './eth/abi.js';
 import type { TxCall } from './eth/send.js';
 import type { Address } from './eth/types.js';
-import { withdrawCallData } from './calldata.js';
 
 /** `functionName(args)` on `to`: the generic call every named builder below is. */
 export const fnCall = (

@@ -305,7 +305,7 @@ export function formatBps(bps: number | null | undefined, signed = false): strin
   if (abs < 0.1) return '<0.1 bps';
   const sign = bps < 0 ? '-' : signed ? '+' : '';
   const r = abs < 10 ? Math.round(abs * 10) / 10 : Math.round(abs);
-  if (r >= 100) return formatPercentSig((bps < 0 ? -1 : 1) * Math.max(abs, 100) / 100, signed); // 99.6 bps rounds up to 1.00%
+  if (r >= 100) return formatPercentSig(((bps < 0 ? -1 : 1) * Math.max(abs, 100)) / 100, signed); // 99.6 bps rounds up to 1.00%
   return `${sign}${r.toFixed(abs < 10 && r < 10 ? 1 : 0)} bps`;
 }
 

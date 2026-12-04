@@ -4,7 +4,6 @@
  */
 
 import { POOL_ABI } from '../abis/Pool.js';
-import { depositCallData, withdrawCallData } from '../calldata.js';
 import type {
   Assert,
   AssetFields,
@@ -12,9 +11,10 @@ import type {
   SwapQuoteFields,
 } from '../abis/structs.generated.js';
 import type { PoolState } from '../amm/aimm.js';
+import { depositCallData, withdrawCallData } from '../calldata.js';
 import { decodeFn, encodeFn } from '../eth/abi';
-import { send } from '../eth/send';
 import { multicallStrict } from '../eth/multicall';
+import { send } from '../eth/send';
 import { type Address, type Eip1193Provider, type Hex, NATIVE_TOKEN } from '../eth/types';
 import { MAX_CLOCK_SKEW_S } from '../utils/constants';
 import { toAsset } from './asset.js';
