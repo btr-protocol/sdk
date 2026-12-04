@@ -138,7 +138,13 @@ export const NXR_MARKS: Record<string, NxrMark> = {
   WETH: { nxrSymbol: 'ETH-USDC', band: [500, 20_000], refUsd: 1915 },
   WBTC: { nxrSymbol: 'WBTC-USDC', root: 'BTC', band: [20_000, 500_000], refUsd: 63_800 },
   // Separate signed marks include the independently corroborated wrapper premium.
-  CBBTC: { nxrSymbol: 'CBBTC-USDC', mdBase: 'BTC', root: 'BTC', band: [20_000, 500_000], refUsd: 63_800 },
+  CBBTC: {
+    nxrSymbol: 'CBBTC-USDC',
+    mdBase: 'BTC',
+    root: 'BTC',
+    band: [20_000, 500_000],
+    refUsd: 63_800,
+  },
   BNB: { nxrSymbol: 'BNB-USDC', band: [100, 5_000], refUsd: 574 },
   XAUT: { nxrSymbol: 'XAUT-USDC', band: [1_500, 10_000], refUsd: 4030 },
   // Monad legs. MITCH ids per monad.manifest.json (probed 2026-09-29): WMON 457965716382941184 =

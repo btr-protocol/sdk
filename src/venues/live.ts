@@ -55,8 +55,8 @@ function addrMap(label: string, m: unknown): Record<string, Address> {
 // biome-ignore lint/suspicious/noExplicitAny: untyped JSON wire
 export function parseLive(j: any): Omit<LiveRegistry, 'source' | 'warnings' | 'info'> {
   if (!j || typeof j.chainId !== 'number') throw new Error('registry: no chainId');
-  // biome-ignore lint/suspicious/noExplicitAny: untyped JSON wire
   if (j.pools !== undefined && !Array.isArray(j.pools)) throw new Error('registry: bad pools');
+  // biome-ignore lint/suspicious/noExplicitAny: untyped JSON wire
   const all: LivePool[] = (j.pools ?? []).map((p: any) => {
     if (typeof p?.address !== 'string' || !isAddress(p.address))
       throw new Error(`pool ${p?.tag}: bad address`);

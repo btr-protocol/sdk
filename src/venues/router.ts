@@ -2,6 +2,7 @@
 // Winner-take-all: best single-hop, else simple USDC-hub 2-hop.
 // Does NOT replace the off-chain AIMM router (../router): on-chain quotes only.
 
+import { approveCallData, swapQeCallData } from '../calldata.js';
 import { decodeErrorResult, getFunctionSignature, getSelector } from '../eth/abi.js';
 import {
   type Address,
@@ -11,7 +12,6 @@ import {
   zeroAddress,
 } from '../eth/index.js';
 import { type MulticallResult, multicall } from '../eth/multicall.js';
-import { approveCallData, swapQeCallData } from '../calldata.js';
 import { POOL_ABI, type SwapQuote, defaultDeadline, sendDeadline } from '../pool/index.js';
 import { type VenueKind, eqAddr, hasToken, staticVenuePools } from './registry.js';
 

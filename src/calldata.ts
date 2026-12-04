@@ -7,8 +7,8 @@ import { POOL_ABI } from './abis/Pool.js';
 import { ROUTER_ABI } from './abis/Router.js';
 import { type Abi, encodeFn } from './eth/abi.js';
 import { ERC20_ABI } from './eth/erc20.js';
-import { WNATIVE_ABI } from './eth/weth.js';
 import type { Address, Hex } from './eth/types.js';
+import { WNATIVE_ABI } from './eth/weth.js';
 
 /** `approve(spender, amount)`: the one ERC-20 approve encoder (router legs, pool deposits, front). */
 export const approveCallData = (spender: Address, amount: bigint): Hex =>

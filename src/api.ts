@@ -1,13 +1,13 @@
 /** Lean SDK: canonical `api.btr.markets`. All BTR data via `api.btr.markets/v1/*` (single subdomain, versioned). Override with `setApiRoot()`. */
 export const BTR_API: string =
-  (typeof import.meta !== "undefined" &&
+  (typeof import.meta !== 'undefined' &&
     (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API) ||
-  (typeof process !== "undefined" && (process.env as Record<string, string>).BTR_API_URL) ||
-  "https://api.btr.markets";
+  (typeof process !== 'undefined' && (process.env as Record<string, string>).BTR_API_URL) ||
+  'https://api.btr.markets';
 
 let _api = BTR_API;
 export function setApiRoot(url: string) {
-  _api = url.replace(/\/$/, "");
+  _api = url.replace(/\/$/, '');
 }
 export function getApiRoot() {
   return _api;
@@ -24,13 +24,13 @@ export function setFetchTimeoutMs(ms: number) {
  */
 export function withChainId(path: string, chainId: number): string {
   if (!Number.isSafeInteger(chainId) || chainId <= 0)
-    throw new Error("chainId must be a positive integer");
+    throw new Error('chainId must be a positive integer');
   return qs(path, { chainId });
 }
 
 export type Query = Record<string, string | number | boolean | undefined | null>;
 /** Options of the one API request path (`btrFetch` and everything built on it). */
-export interface ApiOpts extends Omit<RequestInit, "body" | "signal"> {
+export interface ApiOpts extends Omit<RequestInit, 'body' | 'signal'> {
   /** Querystring; unset values are skipped. */
   query?: Query;
   /** JSON body, with its `Content-Type`; the method defaults to POST. */
@@ -50,30 +50,30 @@ export interface ApiOpts extends Omit<RequestInit, "body" | "signal"> {
 function qs(path: string, q: Query = {}): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(q))
-    if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+    if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
   // The back's gateway refuses `%` in a value (no decoding, one spelling per alias) and a colon
   // is legal raw in a query: the activity cursor `t:block:logIndex` must not be escaped.
-  const s = p.toString().replace(/%3A/g, ":");
-  return s ? `${path}${path.includes("?") ? "&" : "?"}${s}` : path;
+  const s = p.toString().replace(/%3A/g, ':');
+  return s ? `${path}${path.includes('?') ? '&' : '?'}${s}` : path;
 }
 
 // One 429 cooldown per endpoint FAMILY: a hot endpoint stops its own family's pollers without
 // silencing the others (a metrics 429 must never delay a swap quote, nor the reverse). Matched on
 // the PATHNAME only, anchored; a same-origin `/api` mount is an optional prefix.
 const cooldowns = new Map<string, number>();
-const P = "^(?:/api)?";
+const P = '^(?:/api)?';
 const FAMILIES: [RegExp, string][] = [
-  [new RegExp(`${P}/(v1/)?(quote|lp-rows|indicators)(/|$)`), "quote"],
-  [new RegExp(`${P}/v1/(summary|timeseries)(/|$)`), "metrics"],
-  [new RegExp(`${P}(/v1)?/md(/|$)`), "market"],
-  [new RegExp(`${P}/v1/depth(/|$)`), "depth"],
-  [new RegExp(`${P}/v1/pools/[^/]+/density$`), "density"],
+  [new RegExp(`${P}/(v1/)?(quote|lp-rows|indicators)(/|$)`), 'quote'],
+  [new RegExp(`${P}/v1/(summary|timeseries)(/|$)`), 'metrics'],
+  [new RegExp(`${P}(/v1)?/md(/|$)`), 'market'],
+  [new RegExp(`${P}/v1/depth(/|$)`), 'depth'],
+  [new RegExp(`${P}/v1/pools/[^/]+/density$`), 'density'],
 ];
 /** The cooldown family of a request path or URL; an unlisted path is its own family. */
 export function familyOf(path: string): string {
   let p = path;
   try {
-    p = new URL(path, "https://btr.markets").pathname;
+    p = new URL(path, 'https://btr.markets').pathname;
   } catch {
     /* keep the raw string */
   }
@@ -113,7 +113,7 @@ export class HttpError extends Error {
     readonly retryAfter?: number,
   ) {
     super(message);
-    this.name = "HttpError";
+    this.name = 'HttpError';
   }
 }
 
@@ -132,17 +132,17 @@ export async function parseJson<T>(res: Response, url = res.url): Promise<T> {
   // A body that stalled past the timeout (or was aborted) is a timeout, not an empty answer.
   const data = (await res.json().catch((e: unknown) => {
     const n = (e as { name?: unknown } | null)?.name;
-    if (n === "TimeoutError" || n === "AbortError") throw e;
+    if (n === 'TimeoutError' || n === 'AbortError') throw e;
     return {};
   })) as T & { error?: unknown };
   if (!res.ok) {
-    const path = (res.url || url).split("?")[0];
+    const path = (res.url || url).split('?')[0];
     throw new HttpError(
       res.status,
-      typeof data?.error === "string" && data.error
+      typeof data?.error === 'string' && data.error
         ? data.error
         : `backend-error ${res.status} ${path}`,
-      retryAfterMs(res.headers.get("Retry-After")),
+      retryAfterMs(res.headers.get('Retry-After')),
     );
   }
   return data;
@@ -162,35 +162,35 @@ export async function btrFetch(url: string, o: ApiOpts = {}): Promise<Response> 
     ...init
   } = o;
   const full = qs(url, query);
-  if (budget) guard429(full.split("?")[0]);
+  if (budget) guard429(full.split('?')[0]);
   const h = new Headers(headers);
-  if (body !== undefined) h.set("Content-Type", "application/json");
+  if (body !== undefined) h.set('Content-Type', 'application/json');
   // Caller signal and timeout both always apply (no `AbortSignal.any`: missing on older engines).
   // The timeout listener stays after the headers on purpose: it still bounds the body read.
   const ctrl = new AbortController();
   const timeout = AbortSignal.timeout(timeoutMs);
   const onTimeout = (): void => ctrl.abort(timeout.reason);
   const onCaller = (): void => ctrl.abort(signal?.reason);
-  timeout.addEventListener("abort", onTimeout, { once: true });
+  timeout.addEventListener('abort', onTimeout, { once: true });
   if (signal?.aborted) onCaller();
-  else signal?.addEventListener("abort", onCaller, { once: true });
+  else signal?.addEventListener('abort', onCaller, { once: true });
   let res: Response;
   try {
     res = await (f ?? fetch)(full, {
-      method: body === undefined ? "GET" : "POST",
+      method: body === undefined ? 'GET' : 'POST',
       ...init,
       headers: h,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     });
   } catch (e) {
-    timeout.removeEventListener("abort", onTimeout);
+    timeout.removeEventListener('abort', onTimeout);
     throw e;
   } finally {
-    signal?.removeEventListener("abort", onCaller);
+    signal?.removeEventListener('abort', onCaller);
   }
   if (budget && res.status === 429)
-    noteHttp429(familyOf(full), retryAfterMs(res.headers.get("Retry-After")));
+    noteHttp429(familyOf(full), retryAfterMs(res.headers.get('Retry-After')));
   return res;
 }
 
@@ -211,7 +211,7 @@ export interface RawResponse {
 export async function btrFetchRaw(path: string, o: ApiOpts = {}): Promise<RawResponse> {
   const res = await btrFetch(`${o.base ?? getApiRoot()}${path}`, o);
   const body = await res.text();
-  const ra = retryAfterMs(res.headers.get("retry-after"));
+  const ra = retryAfterMs(res.headers.get('retry-after'));
   return {
     ok: res.ok,
     status: res.status,
