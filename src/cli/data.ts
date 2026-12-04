@@ -3,7 +3,8 @@ import { relayProvider } from '../eth/reader.js';
 import type { Eip1193Provider } from '../eth/types.js';
 import type { RegistryOpts } from '../venues/live.js';
 
-export type Rec = Record<string, any>; // untyped wire JSON
+// biome-ignore lint/suspicious/noExplicitAny: untyped wire JSON; typed reads would touch every call site in cmds.ts
+export type Rec = Record<string, any>;
 
 /** Read-only JSON-RPC relay (`/v1/rpc`): the SDK's one read provider, the front's too.
  *  10M gas: the relay refuses an anonymous eth_call without `gas` (its anon cap). */

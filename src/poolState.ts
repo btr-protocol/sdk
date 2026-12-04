@@ -252,7 +252,7 @@ export function fetchPoolParamsBulk(
 ): Promise<PoolParamsBulk<string>> {
   const [k, v] = 'tags' in sel ? ['tags', sel.tags] : ['addresses', sel.addresses];
   if (!v.length || v.length > 32) throw new Error(`${k}: 1..32 entries`);
-  return btrApi(`/v1/pools/params`, chainId, {
+  return btrApi('/v1/pools/params', chainId, {
     ...o,
     query: { [k]: [...new Set(v.map((x) => x.toLowerCase()))].sort().join(',') },
   });
