@@ -21,6 +21,10 @@ jobs:
   test:
     name: Bun tests + typecheck
     runs-on: ubuntu-latest
+    env:
+      # gen-constants (typecheck, fetch-abis) reads the v13 flag layout from this sibling. No default
+      # exists: the v12 sibling would emit v12 bits as v13.
+      BTR_DEX_EVM_V13: ../dex-evm-v13
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -47,9 +51,18 @@ jobs:
             g -C "../$n" checkout -q "$sha"
           }
           sib back abis 22e7ac1a6527ebbe3191c0d5a2ed9196f2e1ed60
-          sib dex-evm src abi deployments 8bb1d40a011ceb05ee8bda1e6ba2aff7859ed1c0
-          sib shared evm/src 1f2d4fc4b75658543ea33dc8abb571245a7cab11
+          # tools/consts.py is what gen-constants runs: the constants come from the pinned .sol, not a json.
+          sib dex-evm src abi tools deployments 8bb1d40a011ceb05ee8bda1e6ba2aff7859ed1c0
+          sib shared evm/src ccebe7e9ee623a29ecaf119b90fe41a18b112b01
+          # v13 (next generation) from dex-evm main, pinned to the SHA main pointed at when this was set.
+          g clone -q --filter=blob:none --no-checkout "https://github.com/btr-protocol/dex-evm" ../dex-evm-v13
+          git -C ../dex-evm-v13 sparse-checkout set src abi tools
+          g -C ../dex-evm-v13 checkout -q 70fc09a61b7f2f1ba5547652e4333f5238f4a6ed
       - run: bun install --frozen-lockfile
+      - name: Regenerate mirrors from pins
+        run: bun scripts/gen-constants.ts
+      - name: Generated mirrors match committed
+        run: git diff --exit-code src/abis
       - run: bun run typecheck
       - run: bun test
       - run: bun run lint
