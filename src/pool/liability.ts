@@ -19,7 +19,7 @@
 // Charged as a swap: the quote's fee is already in `conv`; on-chain its LP slice raises the out
 // leg's index and its protocol slice books as treasury face at C. No reserves move.
 
-import { LIABILITY_SWAP_ENABLED_BIT } from '../abis/solidity.generated.js';
+import { type FlagsLayout, decodeFlags } from '../abis/flagsLayout.js';
 import type { PoolState } from '../amm/aimm.js';
 import { applySlip } from '../utils/maths.js';
 import { covWalls } from './covLaw.js';
@@ -76,9 +76,11 @@ export function feeCredit(fee: number, liab: number, c: number): number {
   return face > 0 && liab > 0 && face <= liab ? face : 0;
 }
 
-/** PoolIOLib.checkRiskFlags(asset.flags, LIABILITY_SWAP_ENABLED_BIT) as a predicate. */
-export const liabilitySwapEnabled = (flags: number): boolean =>
-  (flags & LIABILITY_SWAP_ENABLED_BIT) !== 0;
+/** PoolIOLib.checkRiskFlags(asset.flags, LIABILITY_SWAP_ENABLED_BIT) as a predicate, read under the
+ *  layout the word came from: v13 wraps liability swaps into `SWAP_ENABLED`, v1/v12 use their own
+ *  `LIABILITY_SWAP_ENABLED` bit. Pass the layout with the word so the two snapshots cannot mix. */
+export const liabilitySwapEnabled = (flags: number, layout: FlagsLayout): boolean =>
+  decodeFlags(flags, layout).liabilitySwaps;
 
 /** `PoolSolvencyLib.solvency` over a `PoolState`: `C = Σ R·m / Σ L·m`, marks in base per token (the hub
  *  is the base, mark 1). Null is the chain's `ok == false`: a leg whose mark is unusable leaves no

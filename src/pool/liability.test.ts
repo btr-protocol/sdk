@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { buildLegV1 as buildLeg } from '../../test/legFixture.js';
-import { LIABILITY_SWAP_ENABLED_BIT } from '../abis/solidity.generated.js';
+import { FLAGS_V12, FLAGS_V1, FLAGS_V13 } from '../abis/flagsLayout.js';
 import type { PoolState } from '../amm/aimm.js';
 // bun test: pins the pool-level LP settlement mirror (LED-A) against the contract source:
 // PoolSolvencyLib.solvency/previewCap, PoolLiquidityLib.exitMu and swapLiability.
@@ -114,11 +114,14 @@ describe('the one off-chain replica of pool-level settlement', () => {
 });
 
 describe('liabilitySwapEnabled (flag bit gate)', () => {
-  test('bit 5 of asset flags (PoolConstantsLib)', () => {
-    expect(LIABILITY_SWAP_ENABLED_BIT).toBe(1 << 5);
-    expect(liabilitySwapEnabled(1 << 5)).toBe(true);
-    expect(liabilitySwapEnabled(0b111111)).toBe(true);
-    expect(liabilitySwapEnabled(0b011111)).toBe(false);
+  test('v12/v1 use the liability bit, v13 wraps it into SWAP', () => {
+    expect(FLAGS_V12.LIABILITY_SWAP_ENABLED_BIT).toBe(32);
+    expect(liabilitySwapEnabled(1 << 5, FLAGS_V12)).toBe(true);
+    expect(liabilitySwapEnabled(0b111111, FLAGS_V12)).toBe(true);
+    expect(liabilitySwapEnabled(0b011111, FLAGS_V12)).toBe(false);
+    expect(liabilitySwapEnabled(FLAGS_V1.LIABILITY_SWAP_ENABLED_BIT, FLAGS_V1)).toBe(true);
+    expect(liabilitySwapEnabled(FLAGS_V13.SWAP_ENABLED_BIT, FLAGS_V13)).toBe(true);
+    expect(liabilitySwapEnabled(0, FLAGS_V13)).toBe(false);
   });
 });
 

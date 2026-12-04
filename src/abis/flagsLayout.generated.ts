@@ -1,5 +1,5 @@
-// GENERATED from dex-evm/abi/constants.json (v12 and v14 checkouts) by `bun scripts/gen-constants.ts`. Do not edit.
-/** Flag-word bits per storage generation. Read through `flagsLayout`, never by name. */
+// GENERATED from dex-evm/abi/constants.json (v12 and v13 checkouts) by `bun scripts/gen-constants.ts`. Do not edit.
+/** Flag-word bits per storage generation. Read through `flagsLayoutOf`, never by name. */
 export const FLAGS_V12 = {
   COOP_ENABLED_BIT: 2048,
   DEPOSIT_GATED_BIT: 512,
@@ -20,14 +20,13 @@ export const FLAGS_V12 = {
   SWAP_GATED_BIT: 1024,
   TOKEN_EXOTIC_BIT: 256,
 } as const;
-export const FLAGS_V14 = {
+export const FLAGS_V13 = {
   CLASS_ROWS_BIT: 128,
   COOP_ENABLED_BIT: 8,
   DEPEG_MASK: 7680,
   DEPEG_SHIFT: 9,
   ENABLE_MASK: 14,
   FEED_HALT_BIT: 1,
-  FLAGS_LAYOUT: 1,
   FLASH_ENABLED_BIT: 4,
   GATE_ALL: 3,
   GATE_DEPOSITS: 2,
