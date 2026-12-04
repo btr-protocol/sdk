@@ -59,11 +59,10 @@ export function v12FlagsOfV13(word: number, gates: PoolGates): number {
 /** A leg's raw `Asset.flags` as the v12-numbered word every sdk predicate reads. storageVersion 14
  *  folds through {@link v12FlagsOfV13} and needs the pool's gates: without them the word is unknown
  *  (`undefined`, never a guess from v12 bits). A version above 14 is an unknown future layout:
- *  `undefined` (fail closed). Everything below 14 passes through unchanged, as front
- *  `src/lib/poolVersion.ts` `canonicalFlags` does: v1 (5..9) and 12 are v12-numbered words, and
- *  0 (a back that predates the field), 10, 11 and 13 reach here only as words the back already
- *  served (the front's `poolLayoutOf` refuses them before any chain read). Divergence: the front
- *  still passes > 14 through. */
+ *  `undefined` (fail closed). Everything below 14 passes through unchanged: v1 (5..9) and 12 are
+ *  v12-numbered words, and 0 (a back that predates the field), 10, 11 and 13 reach here only as
+ *  words the back already served (the front's `poolLayoutOf` refuses them before any chain read).
+ *  The front re-exports this function (`src/lib/poolVersion.ts`): one fold, one gate. */
 export function canonicalFlags(
   raw: number,
   storageVersion: number,
