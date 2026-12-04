@@ -109,7 +109,9 @@ for (const [name, members] of Object.entries(c.enums)) {
   if (!doc) throw new Error(`gen-constants: no doc for enum ${name} — add one`);
   lines.push(`/** ${doc} */`);
   lines.push(`export const ${name} = {`);
-  for (const [k, v] of Object.entries(members).filter(([, v]) => typeof v === 'number').sort((a, b) => a[1] - b[1])) {
+  for (const [k, v] of Object.entries(members)
+    .filter(([, v]) => typeof v === 'number')
+    .sort((a, b) => a[1] - b[1])) {
     lines.push(`  ${k}: ${v},`);
   }
   lines.push('} as const;');
@@ -128,7 +130,7 @@ group('`Asset.flags` / `RiskConfig.flags` bits and masks (PoolConstantsLib).', c
 group('Pool wire constants (PoolConstantsLib).', c.pool);
 group('Staleness (PricingLib).', c.pricing);
 group(
-  "`AccessControl.perms` lanes (ConstantsLib). Bits 0-15 are the leg gate bits themselves (DEPOSIT_GATED, SWAP_GATED).",
+  '`AccessControl.perms` lanes (ConstantsLib). Bits 0-15 are the leg gate bits themselves (DEPOSIT_GATED, SWAP_GATED).',
   c.perms,
 );
 
@@ -183,6 +185,12 @@ if (c.flags.STALE_GRACE_BIT !== 4) {
 const c13 = await consts(v13Dir);
 if (c13.flags.FLAGS_LAYOUT !== 1)
   throw new Error(`gen-constants: ${v13Dir} has no FLAGS_LAYOUT = 1`);
+// v13 moved STALE_GRACE_BIT to 16; a v12 value here means the wrong side.
+if (c13.flags.STALE_GRACE_BIT !== 16) {
+  throw new Error(
+    `gen-constants: ${v13Dir} STALE_GRACE_BIT ${c13.flags.STALE_GRACE_BIT} is not the v13 bit 16; pin BTR_DEX_EVM_V13 to dex-evm main`,
+  );
+}
 // The v12 release's consts.py list predates these four constants; the deployed library carries them
 // and the v12 word sets them (back pins the values in crates/common/src/flags.rs). FLAGS_LAYOUT is a
 // store byte, not a flag bit, so it is dropped from every emitted word.
