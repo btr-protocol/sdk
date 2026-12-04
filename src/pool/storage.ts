@@ -17,7 +17,7 @@
  */
 
 import { POOL_ABI } from '../abis/Pool.js';
-import { BPS, type QuarticCurve, type QuarticSeg } from '../amm/aimm.js';
+import { BPS, MAX_SEGS, type QuarticCurve, type QuarticSeg } from '../amm/aimm.js';
 import { decodeFn, encodeAbiParameters, encodeFn } from '../eth/abi.js';
 import { bytesToHex, hexToBytes, keccak256 } from '../eth/index.js';
 import { getCode } from '../eth/rpc.js';
@@ -410,12 +410,14 @@ export async function readCurve(
   return decodeCurve(words);
 }
 
-/** Header word + segment words → curve; null on header 0, no segments, or fewer words than `m` claims. */
+/** Header word + segment words → curve; null unless the words hold a curve the chain could have
+ *  written (NUQuarticLib: 1 <= m <= MAX_SEGS, interior boundaries strictly increasing inside
+ *  (0, BPS), 1 + 2m words). Served words are data: a malformed set reads as not installed. */
 export function decodeCurve(words: bigint[]): QuarticCurve | null {
   const header = words[0] ?? 0n;
-  if (header === 0n) return null;
+  if (header <= 0n) return null;
   const m = Number(header & 0xffn);
-  if (m === 0 || words.length < 1 + 2 * m) return null;
+  if (m === 0 || m > MAX_SEGS || words.length < 1 + 2 * m) return null;
   // The directory holds the m-1 INTERIOR boundaries only; the last right edge is the BPS constant,
   // never stored. Those freed bits carry the median at 216, so reading m entries here both loses
   // b_m and mis-reads the median as one.
@@ -424,6 +426,7 @@ export function decodeCurve(words: bigint[]): QuarticCurve | null {
     boundaries.push(Number((header >> BigInt(8 + 16 * (j - 1))) & 0xffffn));
   }
   boundaries.push(BPS);
+  if (boundaries.some((b, j) => b <= (j === 0 ? 0 : (boundaries[j - 1] ?? 0)))) return null;
   const dispRef = Number((header >> 232n) & 0xffffn);
   const flags = Number((header >> 248n) & 0xffn);
   const segs: QuarticSeg[] = [];
