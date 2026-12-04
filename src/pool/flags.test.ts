@@ -78,4 +78,17 @@ describe('canonicalFlags', () => {
     expect(canonicalFlags(1 | 2, 14)).toBeUndefined();
     expect(canonicalFlags(0x601, 7)).toBe(0x601);
   });
+
+  // front src/lib/poolVersion.ts `canonicalFlags`: every version below 14 passes through.
+  test('versions below 14 pass through (v1 5..9, 12, and 0, 10, 11, 13 as the front does)', () => {
+    for (const v of [0, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+      expect(canonicalFlags(0x601, v)).toBe(0x601);
+  });
+
+  test('a version above 14 is an unknown layout: undefined, with or without gates', () => {
+    for (const v of [15, 16, 255]) {
+      expect(canonicalFlags(0x601, v)).toBeUndefined();
+      expect(canonicalFlags(0x601, v, all)).toBeUndefined();
+    }
+  });
 });
