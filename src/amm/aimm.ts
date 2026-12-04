@@ -8,8 +8,8 @@
 //   premiumBps) + the integer curve codec (evalQ/areaQ/scaleY/buildCurve + caps,
 //   owned by the storage readers) + thin async fetchers over `POST /v1/quote|route|depth`.
 
-import { btrFetchRaw, getApiRoot, type RawResponse } from '../api.js';
 import { MAX_DISPERSION_PBPS } from '../abis/solidity.generated.js';
+import { type RawResponse, btrFetchRaw, getApiRoot } from '../api.js';
 import { isLegacyLayout } from '../pool/storageVersion.js';
 
 export { MAX_DISPERSION_PBPS };

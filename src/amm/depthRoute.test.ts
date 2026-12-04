@@ -106,7 +106,11 @@ describe('aggregatePairDepthAsync', () => {
       ],
     };
     // @ts-expect-error stub fetch
-    globalThis.fetch = async () => ({ ok: true, headers: new Headers(), text: async () => JSON.stringify(bad) });
+    globalThis.fetch = async () => ({
+      ok: true,
+      headers: new Headers(),
+      text: async () => JSON.stringify(bad),
+    });
     const book = await aggregatePairDepthAsync(pools(), 'USDC', 'USDT', []);
     expect(book?.bids).toEqual([{ price: 0.99, size: 1, cum: 1 }]);
   });
@@ -158,7 +162,11 @@ describe('aggregatePairDepthAsync', () => {
       bodies.push(b);
       return {
         ok: true,
-        headers: new Headers(), text: async () => JSON.stringify(b.from === 'USDC' ? book(1.0001, [0.0001, 0.0002], 0.0002) : book(0.9999, [0.5, 1], 1)),
+        headers: new Headers(),
+        text: async () =>
+          JSON.stringify(
+            b.from === 'USDC' ? book(1.0001, [0.0001, 0.0002], 0.0002) : book(0.9999, [0.5, 1], 1),
+          ),
       };
     };
     const fwd = await aggregatePairDepthAsync(pools(), 'USDC', 'USDT', []);
@@ -194,7 +202,11 @@ describe('aggregatePairDepthAsync', () => {
       ask_end: { price: 1.1, size: 1 },
     };
     // @ts-expect-error stub fetch
-    globalThis.fetch = async () => ({ ok: true, headers: new Headers(), text: async () => JSON.stringify(bad) });
+    globalThis.fetch = async () => ({
+      ok: true,
+      headers: new Headers(),
+      text: async () => JSON.stringify(bad),
+    });
     const book = await aggregatePairDepthAsync(pools(), 'USDC', 'USDT', []);
     expect(book?.bids[0]).toEqual({ price: 0.9, size: 1, cum: 1 });
     expect(book?.bid_end).toBeUndefined();
@@ -202,7 +214,11 @@ describe('aggregatePairDepthAsync', () => {
     expect(book?.steps).toEqual([0.0001, 0.0002]);
     for (const steps of ['x', [0.1, 'a'], [0, 1], { 0: 1 }]) {
       // @ts-expect-error stub fetch
-      globalThis.fetch = async () => ({ ok: true, headers: new Headers(), text: async () => JSON.stringify(({ ...bad, steps })) });
+      globalThis.fetch = async () => ({
+        ok: true,
+        headers: new Headers(),
+        text: async () => JSON.stringify({ ...bad, steps }),
+      });
       const b = await aggregatePairDepthAsync(pools(), 'USDC', 'USDT', []);
       expect(b?.steps).toBeUndefined();
     }
@@ -210,14 +226,22 @@ describe('aggregatePairDepthAsync', () => {
 
   test('empty steps: kept as the marker', async () => {
     // @ts-expect-error stub fetch
-    globalThis.fetch = async () => ({ ok: true, headers: new Headers(), text: async () => JSON.stringify(({ ...wire, steps: [] })) });
+    globalThis.fetch = async () => ({
+      ok: true,
+      headers: new Headers(),
+      text: async () => JSON.stringify({ ...wire, steps: [] }),
+    });
     const book = await aggregatePairDepthAsync(pools(), 'USDC', 'USDT', []);
     expect(book?.steps).toEqual([]);
   });
 
   test('old back: no steps, no ends', async () => {
     // @ts-expect-error stub fetch
-    globalThis.fetch = async () => ({ ok: true, headers: new Headers(), text: async () => JSON.stringify(wire) });
+    globalThis.fetch = async () => ({
+      ok: true,
+      headers: new Headers(),
+      text: async () => JSON.stringify(wire),
+    });
     const book = await aggregatePairDepthAsync(pools(), 'USDC', 'USDT', [], {});
     expect(book?.steps).toBeUndefined();
     expect(book?.bid_end).toBeUndefined();
@@ -227,7 +251,11 @@ describe('aggregatePairDepthAsync', () => {
   test('gate fields carry through, plain and inverted', async () => {
     const gated = { ...wire, swap_gated: true, open_path: false, reason: 'future_reason' };
     // @ts-expect-error stub fetch
-    globalThis.fetch = async () => ({ ok: true, headers: new Headers(), text: async () => JSON.stringify(gated) });
+    globalThis.fetch = async () => ({
+      ok: true,
+      headers: new Headers(),
+      text: async () => JSON.stringify(gated),
+    });
     for (const invert of [false, true]) {
       const book = await aggregatePairDepthAsync(pools(), 'USDC', 'USDT', [], { invert });
       expect(book?.swap_gated).toBe(true);
@@ -238,7 +266,11 @@ describe('aggregatePairDepthAsync', () => {
 
   test('older back: gate fields absent, reason null', async () => {
     // @ts-expect-error stub fetch
-    globalThis.fetch = async () => ({ ok: true, headers: new Headers(), text: async () => JSON.stringify(wire) });
+    globalThis.fetch = async () => ({
+      ok: true,
+      headers: new Headers(),
+      text: async () => JSON.stringify(wire),
+    });
     const book = await aggregatePairDepthAsync(pools(), 'USDC', 'USDT', [], {});
     expect(book?.swap_gated).toBeUndefined();
     expect(book?.open_path).toBeUndefined();

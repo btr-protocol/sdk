@@ -1,11 +1,11 @@
+import { MAX_SLIPPAGE_BPS, floorFromPreview, lossBps, slippageBps } from '../pool/slippage.js';
+import * as P from '../protocol.js';
 // `btr` command bodies. Imported lazily per command by btr.ts so startup stays flat.
 // Read-only except `swap` / `lp`, which only BUILD unsigned call JSON: no key, no signing, no send.
-import { type RegistryOpts, fetchRoster } from "../venues/live.js";
-import * as P from "../protocol.js";
-import { type Rec, livePools, rate, rpcProvider, windowArg } from "./data.js";
-import { DASH, bps, covBar, pct, poolTree, secs, table, usd } from "./fmt.js";
-import type { TreeAsset, TreePool } from "./fmt.js";
-import { MAX_SLIPPAGE_BPS, floorFromPreview, lossBps, slippageBps } from "../pool/slippage.js";
+import { type RegistryOpts, fetchRoster } from '../venues/live.js';
+import { type Rec, livePools, rate, rpcProvider, windowArg } from './data.js';
+import { DASH, bps, covBar, pct, poolTree, secs, table, usd } from './fmt.js';
+import type { TreeAsset, TreePool } from './fmt.js';
 
 export interface Args {
   chain: number;
@@ -20,7 +20,7 @@ export interface Res {
   data: unknown;
   text?: string[];
 }
-const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const flag = (a: Args, k: string): string | undefined => a.flags.get(k);
 const need = (a: Args, k: string): string => {
   const v = flag(a, k);
@@ -45,9 +45,9 @@ async function positions(
   syms: string[],
 ) {
   const [{ getAsset, getLPBalance }, { readLegLpValues }, { formatUnits }] = await Promise.all([
-    import("../pool/index.js"),
-    import("../pool/lpValue.js"),
-    import("../utils/format.js"),
+    import('../pool/index.js'),
+    import('../pool/lpValue.js'),
+    import('../utils/format.js'),
   ]);
   const prov = rpcProvider(a.chain, a.o);
   const list = syms.filter((s) => tokens[s.toUpperCase()]);
@@ -71,11 +71,11 @@ async function positions(
 }
 
 export async function pools(a: Args): Promise<Res> {
-  const s = (await P.fetchSummary(a.chain, windowArg(flag(a, "window")), a.o)) as Rec;
-  const user = flag(a, "address");
-  if (user && !ADDR.test(user)) throw new Error("--address must be a 0x address");
+  const s = (await P.fetchSummary(a.chain, windowArg(flag(a, 'window')), a.o)) as Rec;
+  const user = flag(a, 'address');
+  if (user && !ADDR.test(user)) throw new Error('--address must be a 0x address');
   let tokens: Record<string, string> = {};
-  if (user) tokens = (await (await import("../venues/live.js")).fetchRegistry(a.chain, a.o)).tokens;
+  if (user) tokens = (await (await import('../venues/live.js')).fetchRegistry(a.chain, a.o)).tokens;
   const rows: TreePool[] = [];
   for (const p of livePools(s)) {
     const pos = user
@@ -116,7 +116,7 @@ export async function pools(a: Args): Promise<Res> {
 }
 
 export async function metrics(a: Args): Promise<Res> {
-  const s = (await P.fetchSummary(a.chain, windowArg(flag(a, "window")), a.o)) as Rec;
+  const s = (await P.fetchSummary(a.chain, windowArg(flag(a, 'window')), a.o)) as Rec;
   const k = s.protocol as Rec;
   const text = [
     `chain ${s.chainId}  window ${s.window}  TVL ${usd(k.tvlUsd)}  volume ${usd(k.volumeUsd)}  swaps ${num(k.swapCount)}  fees ${usd(k.feesUsd)}  protocol share ${pct(k.protocolSharePct)}`,
@@ -136,21 +136,21 @@ export async function metrics(a: Args): Promise<Res> {
   for (const p of livePools(s)) {
     rows.push(line(p.tag, p));
     (p.assets as Rec[]).forEach((x, i, arr) =>
-      rows.push(line(`  ${i === arr.length - 1 ? "└─" : "├─"} ${x.symbol}`, x)),
+      rows.push(line(`  ${i === arr.length - 1 ? '└─' : '├─'} ${x.symbol}`, x)),
     );
   }
   text.push(
     ...table(
       [
-        "POOL / ASSET",
-        "APY",
-        "FEE APR",
-        "HOOK APR",
-        "TOLL APR",
-        "VENUE",
-        "DEPLOYED",
-        "TVL",
-        "VOLUME",
+        'POOL / ASSET',
+        'APY',
+        'FEE APR',
+        'HOOK APR',
+        'TOLL APR',
+        'VENUE',
+        'DEPLOYED',
+        'TVL',
+        'VOLUME',
       ],
       rows,
     ),
@@ -200,7 +200,7 @@ export function riskTiles(legs: Rec[]) {
 }
 
 export async function risk(a: Args): Promise<Res> {
-  const s = (await P.fetchSummary(a.chain, windowArg(flag(a, "window")), a.o)) as Rec;
+  const s = (await P.fetchSummary(a.chain, windowArg(flag(a, 'window')), a.o)) as Rec;
   const all: Rec[] = livePools(s).flatMap((p) =>
     (p.assets as Rec[]).map((x) => ({ ...x, pool: p.tag })),
   );
@@ -211,27 +211,27 @@ export async function risk(a: Args): Promise<Res> {
     served: s.risk ?? null,
   };
   const tiles: string[][] = [
-    ["Coverage", `${t.coverage.toFixed(3)}x`],
-    ["Worst-leg coverage", `${t.worstLegCoverage.toFixed(3)}x`],
-    ["Legs below par", `${t.legsBelowPar}/${t.legs}`],
-    ["Worst-leg shortfall", bps(t.worstShortfallBps)],
-    ["Abs skew (liab-weighted)", `${bps(t.absSkewBps.lw)}  median ${bps(t.absSkewBps.median)}`],
+    ['Coverage', `${t.coverage.toFixed(3)}x`],
+    ['Worst-leg coverage', `${t.worstLegCoverage.toFixed(3)}x`],
+    ['Legs below par', `${t.legsBelowPar}/${t.legs}`],
+    ['Worst-leg shortfall', bps(t.worstShortfallBps)],
+    ['Abs skew (liab-weighted)', `${bps(t.absSkewBps.lw)}  median ${bps(t.absSkewBps.median)}`],
     [
-      "Oracle age (median)",
+      'Oracle age (median)',
       `${secs(t.oracleAgeSec.p50)}  p95 ${secs(t.oracleAgeSec.p95)}  max ${secs(t.oracleAgeSec.max)}`,
     ],
-    ["Deployed", pct(t.deployedRatio)],
-    ["TVL", usd(t.tvlUsd)],
+    ['Deployed', pct(t.deployedRatio)],
+    ['TVL', usd(t.tvlUsd)],
   ];
   const m = (s.risk ?? s.riskTotal)?.markout; // served by newer backs only
   if (m)
     tiles.splice(
       6,
       0,
-      ["Oracle lag at fill (vw)", bps(m.lagBps?.vw)],
-      ["Markout 60s (median / p05)", `${bps(m.h60?.p50)} / ${bps(m.h60?.p05)}`],
+      ['Oracle lag at fill (vw)', bps(m.lagBps?.vw)],
+      ['Markout 60s (median / p05)', `${bps(m.h60?.p50)} / ${bps(m.h60?.p05)}`],
     );
-  const text = [...table(["RISK", "NOW"], tiles), ""];
+  const text = [...table(['RISK', 'NOW'], tiles), ''];
   const rows = all.map((x) => [
     `${x.pool}/${x.symbol}`,
     covBar(x.coverage),
@@ -240,16 +240,16 @@ export async function risk(a: Args): Promise<Res> {
     pct(x.investedRatio, 0),
     usd(x.tvlUsd),
   ]);
-  text.push(...table(["LEG", "COVERAGE", "SKEW", "ORACLE AGE", "DEPLOYED", "TVL"], rows));
+  text.push(...table(['LEG', 'COVERAGE', 'SKEW', 'ORACLE AGE', 'DEPLOYED', 'TVL'], rows));
   return { data, text };
 }
 
 // ── flow ───────────────────────────────────────────────────────────────────────
 
-const WINDOW_MS: Record<string, number> = { "24h": 864e5, "7d": 7 * 864e5, "30d": 30 * 864e5 };
+const WINDOW_MS: Record<string, number> = { '24h': 864e5, '7d': 7 * 864e5, '30d': 30 * 864e5 };
 
 export async function flow(a: Args): Promise<Res> {
-  const w = windowArg(flag(a, "window"));
+  const w = windowArg(flag(a, 'window'));
   // The liquidity route takes from/to (ms), not window: convert so the span matches the header.
   const to = Date.now();
   const from = to - WINDOW_MS[w];
@@ -263,7 +263,7 @@ export async function flow(a: Args): Promise<Res> {
   for (const b of buckets) {
     const k = `${b.poolTag}/${b.symbol}`;
     const r = agg.get(k) ?? { dep: 0, wd: 0, n: 0 };
-    if (b.side === "deposit") r.dep += num(b.amountUsd);
+    if (b.side === 'deposit') r.dep += num(b.amountUsd);
     else r.wd += num(b.amountUsd);
     r.n += num(b.eventCount);
     agg.set(k, r);
@@ -275,7 +275,7 @@ export async function flow(a: Args): Promise<Res> {
   const sum = (f: (r: { dep: number; wd: number }) => number) =>
     [...agg.values()].reduce((t, r) => t + f(r), 0);
   rows.push([
-    "TOTAL",
+    'TOTAL',
     usd(sum((r) => r.dep)),
     usd(sum((r) => r.wd)),
     usd(sum((r) => r.dep - r.wd)),
@@ -285,7 +285,7 @@ export async function flow(a: Args): Promise<Res> {
     data: j,
     text: [
       `liquidity flow ${w}`,
-      ...table(["POOL / ASSET", "DEPOSITS", "WITHDRAWALS", "NET", "EVENTS"], rows),
+      ...table(['POOL / ASSET', 'DEPOSITS', 'WITHDRAWALS', 'NET', 'EVENTS'], rows),
     ],
   };
 }
@@ -298,21 +298,21 @@ export async function keepers(a: Args): Promise<Res> {
     (P.fetchHealth(a.chain, undefined, a.o) as Promise<Rec>).catch((e: Error) => ({
       status: `unreadable (${e.message})`,
     })),
-    (P.fetchSummary(a.chain, "24h", a.o) as Promise<Rec>).catch(() => null),
+    (P.fetchSummary(a.chain, '24h', a.o) as Promise<Rec>).catch(() => null),
   ]);
   const ages = s
     ? livePools(s).flatMap((p) => (p.assets as Rec[]).map((x) => num(x.oracleAgeSec)))
     : [];
   const text = [
-    `chain ${r.chainId}  health ${h.status}${r.degraded ? "  roster degraded" : ""}${ages.length ? `  oracle age max ${secs(Math.max(...ages))}` : ""}`,
+    `chain ${r.chainId}  health ${h.status}${r.degraded ? '  roster degraded' : ''}${ages.length ? `  oracle age max ${secs(Math.max(...ages))}` : ''}`,
   ];
   const rows = (r.safes as Rec[]).map((x) => [
     x.role,
     `${x.threshold}/${(x.owners as string[]).length}`,
-    x.drift ? "DRIFT" : "ok",
+    x.drift ? 'DRIFT' : 'ok',
     x.address,
   ]);
-  text.push(...table(["ROLE", "QUORUM", "STATE", "ADDRESS"], rows));
+  text.push(...table(['ROLE', 'QUORUM', 'STATE', 'ADDRESS'], rows));
   if (r.refuel) text.push(`refuel ${JSON.stringify(r.refuel)}`);
   return { data: { roster: r, health: h }, text };
 }
@@ -323,7 +323,7 @@ const hex = (v: bigint) => `0x${v.toString(16)}`;
 
 /** Resolve symbol -> address and decimals from the live registry + chain (no baked values). */
 async function resolve(a: Args, sym: string, poolHint?: string) {
-  const reg = await (await import("../venues/live.js")).fetchRegistry(a.chain, a.o);
+  const reg = await (await import('../venues/live.js')).fetchRegistry(a.chain, a.o);
   const address = reg.tokens[sym.toUpperCase()];
   if (!address) throw new Error(`unknown token ${sym}`);
   const pool = reg.pools.find(
@@ -331,14 +331,14 @@ async function resolve(a: Args, sym: string, poolHint?: string) {
       (poolHint ? p.tag === poolHint : true) &&
       p.symbols.map((x) => x.toUpperCase()).includes(sym.toUpperCase()),
   );
-  if (!pool) throw new Error(`no live pool${poolHint ? ` ${poolHint}` : ""} lists ${sym}`);
-  const { getAsset } = await import("../pool/index.js");
+  if (!pool) throw new Error(`no live pool${poolHint ? ` ${poolHint}` : ''} lists ${sym}`);
+  const { getAsset } = await import('../pool/index.js');
   const { decimals } = await getAsset(rpcProvider(a.chain, a.o), pool.address, address);
   return { reg, address, decimals, pool };
 }
 
 function slipArg(a: Args): number {
-  return slippageBps(flag(a, "slippage-bps"), a.cap);
+  return slippageBps(flag(a, 'slippage-bps'), a.cap);
 }
 
 /** Positive raw integer, else a usage error (BigInt alone throws a bare SyntaxError). */
@@ -351,22 +351,22 @@ function rawArg(v: string, name: string): bigint {
 async function route(a: Args) {
   const [si, so, amt] = a.pos;
   if (!si || !so || !amt)
-    throw new Error("usage: btr quote <IN> <OUT> <amount> [--slippage-bps 50]");
+    throw new Error('usage: btr quote <IN> <OUT> <amount> [--slippage-bps 50]');
   const bp = slipArg(a);
   const [{ parseUnits }, { chainRoute }] = await Promise.all([
-    import("../utils/format.js"),
-    import("../chain/quote.js"),
+    import('../utils/format.js'),
+    import('../chain/quote.js'),
   ]);
   const tin = await resolve(a, si);
   const tout = await resolve(a, so);
   const amountIn = parseUnits(amt, tin.decimals);
-  if (!(amountIn > 0n)) throw new Error("amount must be positive");
+  if (!(amountIn > 0n)) throw new Error('amount must be positive');
   const r = await chainRoute({
     chain_id: a.chain,
     token_in: tin.address,
     token_out: tout.address,
     amount_in: hex(amountIn),
-    slippage: { mode: "relative", pbps: Math.round(bp * 100) },
+    slippage: { mode: 'relative', pbps: Math.round(bp * 100) },
   });
   return { r, tin, tout, amountIn, si: si.toUpperCase(), so: so.toUpperCase() };
 }
@@ -375,10 +375,10 @@ export async function quote(a: Args): Promise<Res> {
   const { r, tin, tout, amountIn, si, so } = await route(a);
   if (!r.best)
     throw new Error(
-      `no route ${si} -> ${so}${r.refused.length ? ` (refused: ${r.refused.map((x) => x.name).join(",")})` : ""}`,
+      `no route ${si} -> ${so}${r.refused.length ? ` (refused: ${r.refused.map((x) => x.name).join(',')})` : ''}`,
     );
   const f = r.best.floors[0];
-  const { formatUnits } = await import("../utils/format.js");
+  const { formatUnits } = await import('../utils/format.js');
   const view = {
     in: `${formatUnits(amountIn, tin.decimals)} ${si}`,
     out: `${formatUnits(BigInt(f.amount_out), tout.decimals)} ${so}`,
@@ -386,14 +386,14 @@ export async function quote(a: Args): Promise<Res> {
     tolPbps: f.tol_pbps,
     block: r.block.number,
     parts: r.best.parts.map((p) =>
-      p.hops.map((h) => `${h.pool}:${h.token_in}>${h.token_out}`).join(" , "),
+      p.hops.map((h) => `${h.pool}:${h.token_in}>${h.token_out}`).join(' , '),
     ),
     swapGated: r.swap_gated ?? null,
   };
   return {
     data: { ...view, floors: r.best.floors },
     text: Object.entries(view).map(
-      ([k, v]) => `${k.padEnd(10)}${Array.isArray(v) ? v.join(" | ") : v}`,
+      ([k, v]) => `${k.padEnd(10)}${Array.isArray(v) ? v.join(' | ') : v}`,
     ),
   };
 }
@@ -408,16 +408,16 @@ function recipientArg(
   from: string,
   reg: { pools: { address: string }[]; tokens: Record<string, string> },
 ) {
-  const r = flag(a, "recipient") === undefined ? from : addrArg(a, "recipient");
+  const r = flag(a, 'recipient') === undefined ? from : addrArg(a, 'recipient');
   const bad = new Set(
     [
-      "0x0000000000000000000000000000000000000000",
+      '0x0000000000000000000000000000000000000000',
       ...reg.pools.map((p) => p.address),
       ...Object.values(reg.tokens),
     ].map((x) => x.toLowerCase()),
   );
   if (bad.has(r.toLowerCase()))
-    throw new Error("--recipient must not be the zero address, a pool or a token");
+    throw new Error('--recipient must not be the zero address, a pool or a token');
   return r;
 }
 
@@ -446,10 +446,10 @@ export async function chainLegs(
     poolOf: (tag: string) => string | undefined;
   },
 ) {
-  const { planToLegs } = await import("../router/index.js");
+  const { planToLegs } = await import('../router/index.js');
   const cap = o.cap ?? MAX_SLIPPAGE_BPS;
   const f = best.floors[0];
-  if (!f || best.floors.length !== 1) throw new Error("route must carry exactly one floor");
+  if (!f || best.floors.length !== 1) throw new Error('route must carry exactly one floor');
   const parts = best.parts.map((p) => {
     const legs = p.hops.map((h) => ({
       poolTag: h.pool,
@@ -502,7 +502,7 @@ export async function chainLegs(
     },
   );
   if (!legs)
-    throw new Error("route refused: parts do not match the requested pair, floor or hop limit");
+    throw new Error('route refused: parts do not match the requested pair, floor or hop limit');
   // A part's final leg is the one not followed by its chained hop 2.
   const minOut = legs.reduce((s, l, i) => (legs[i + 1]?.chained ? s : s + l.minOut), 0n);
   const loss = lossBps(BigInt(f.amount_out), minOut);
@@ -514,8 +514,8 @@ export async function chainLegs(
 /** Quote -> exec legs for `from`. The server floor is checked by chainRoute; every pool and token the
  *  route names must be in the live registry. */
 async function swapLegs(a: Args) {
-  const from = addrArg(a, "from");
-  const { fetchRegistry } = await import("../venues/live.js");
+  const from = addrArg(a, 'from');
+  const { fetchRegistry } = await import('../venues/live.js');
   const recipient = recipientArg(a, from, await fetchRegistry(a.chain, a.o));
   const { r, tin, tout, amountIn, si, so } = await route(a);
   if (!r.best) throw new Error(`no route ${si} -> ${so}`);
@@ -548,27 +548,27 @@ async function swapLegs(a: Args) {
 /** `btr build-swap`: unsigned approve + swap_qe calls; `recipient` receives the output. */
 export async function buildSwap(a: Args): Promise<Res> {
   const { legs, opts, head } = await swapLegs(a);
-  const { buildSwapCalls } = await import("../router/index.js");
+  const { buildSwapCalls } = await import('../router/index.js');
   return { data: { ...head, calls: fromCalls(head.from, buildSwapCalls(legs, opts)) } };
 }
 
 /** `btr build-approve`: only the approvals the swap phase spends (send ahead of `build-swap`). */
 export async function buildApprove(a: Args): Promise<Res> {
   const { legs, opts, head } = await swapLegs(a);
-  const { buildApprovalCalls } = await import("../router/index.js");
+  const { buildApprovalCalls } = await import('../router/index.js');
   return { data: { ...head, calls: fromCalls(head.from, buildApprovalCalls(legs, opts)) } };
 }
 
 // ── lp build / preview ─────────────────────────────────────────────────────────
 
-const LP_USAGE = "<pool-tag> <SYMBOL> <amount> --from 0x.. [--slippage-bps 50] [--min-out <raw>]";
+const LP_USAGE = '<pool-tag> <SYMBOL> <amount> --from 0x.. [--slippage-bps 50] [--min-out <raw>]';
 
 /** The floor every LP build signs: the on-chain `preview` less `--slippage-bps`, or a `--min-out`
  *  inside the cap (`floorFromPreview`). A preview that cannot be read refuses. */
-async function lpFloor(a: Args, preview: () => Promise<bigint>, hint = "") {
+async function lpFloor(a: Args, preview: () => Promise<bigint>, hint = '') {
   const bp = slipArg(a);
-  const m = flag(a, "min-out");
-  const minOut = m === undefined ? undefined : rawArg(m, "--min-out");
+  const m = flag(a, 'min-out');
+  const minOut = m === undefined ? undefined : rawArg(m, '--min-out');
   let p: bigint;
   try {
     p = await preview();
@@ -581,12 +581,12 @@ async function lpFloor(a: Args, preview: () => Promise<bigint>, hint = "") {
 async function lpArgs(a: Args, kind: string) {
   const [tag, sym, amt] = a.pos;
   if (!tag || !sym || !amt) throw new Error(`usage: btr ${kind} ${LP_USAGE}`);
-  const from = addrArg(a, "from");
+  const from = addrArg(a, 'from');
   slipArg(a);
   const t = await resolve(a, sym, tag);
-  const { parseUnits } = await import("../utils/format.js");
+  const { parseUnits } = await import('../utils/format.js');
   const amount = parseUnits(amt, t.decimals);
-  if (!(amount > 0n)) throw new Error("amount must be positive");
+  if (!(amount > 0n)) throw new Error('amount must be positive');
   const head = {
     chainId: a.chain,
     from,
@@ -600,24 +600,24 @@ async function lpArgs(a: Args, kind: string) {
 /** `Pool.previewWithdraw(token, lp)`: [token out, aux]. */
 async function previewWithdraw(a: Args, pool: string, token: string, lp: bigint) {
   const [{ encodeFn, decodeFn }, { POOL_ABI }] = await Promise.all([
-    import("../eth/abi.js"),
-    import("../abis/Pool.js"),
+    import('../eth/abi.js'),
+    import('../abis/Pool.js'),
   ]);
-  const data = encodeFn({ abi: POOL_ABI, functionName: "previewWithdraw", args: [token, lp] });
+  const data = encodeFn({ abi: POOL_ABI, functionName: 'previewWithdraw', args: [token, lp] });
   const ret = (await rpcProvider(a.chain, a.o).request({
-    method: "eth_call",
+    method: 'eth_call',
     fresh: true,
-    params: [{ to: pool, data }, "latest"],
+    params: [{ to: pool, data }, 'latest'],
   })) as string;
-  return decodeFn<[bigint, bigint]>({ abi: POOL_ABI, functionName: "previewWithdraw", data: ret });
+  return decodeFn<[bigint, bigint]>({ abi: POOL_ABI, functionName: 'previewWithdraw', data: ret });
 }
 
 /** `btr build-deposit`: [approve, depositMin]; the shares mint to `--from`. */
 export async function buildDeposit(a: Args): Promise<Res> {
-  const { t, amount, from, head } = await lpArgs(a, "build-deposit");
+  const { t, amount, from, head } = await lpArgs(a, 'build-deposit');
   const [{ approveCallData, depositCallData }, { simulateDeposit }] = await Promise.all([
-    import("../calldata.js"),
-    import("../pool/index.js"),
+    import('../calldata.js'),
+    import('../pool/index.js'),
   ]);
   const pool = t.pool.address;
   const f = await lpFloor(
@@ -630,7 +630,7 @@ export async function buildDeposit(a: Args): Promise<Res> {
         t.address as `0x${string}`,
         amount,
       ),
-    " (deposit simulates from --from: it needs the balance and the approval mined first)",
+    ' (deposit simulates from --from: it needs the balance and the approval mined first)',
   );
   const calls = [
     {
@@ -641,7 +641,7 @@ export async function buildDeposit(a: Args): Promise<Res> {
     { to: pool, data: depositCallData(t.address as `0x${string}`, amount, f.floor), value: 0n },
   ];
   return {
-    data: { ...head, ...lpHead(f), kind: "deposit", calls: fromCalls(from, calls) },
+    data: { ...head, ...lpHead(f), kind: 'deposit', calls: fromCalls(from, calls) },
   };
 }
 
@@ -658,15 +658,15 @@ export async function buildWithdraw(a: Args): Promise<Res> {
   const [tag, sym, raw] = a.pos;
   if (!tag || !sym || !raw)
     throw new Error(
-      "usage: btr build-withdraw <pool-tag> <SYMBOL> <lp-raw> --from 0x.. [--slippage-bps 50] [--min-out <raw>]",
+      'usage: btr build-withdraw <pool-tag> <SYMBOL> <lp-raw> --from 0x.. [--slippage-bps 50] [--min-out <raw>]',
     );
-  const from = addrArg(a, "from");
+  const from = addrArg(a, 'from');
   slipArg(a);
   const t = await resolve(a, sym, tag);
-  const lp = rawArg(raw, "lp-raw");
+  const lp = rawArg(raw, 'lp-raw');
   const [{ withdrawCallData }, { sendDeadline }] = await Promise.all([
-    import("../calldata.js"),
-    import("../pool/index.js"),
+    import('../calldata.js'),
+    import('../pool/index.js'),
   ]);
   const f = await lpFloor(
     a,
@@ -681,7 +681,7 @@ export async function buildWithdraw(a: Args): Promise<Res> {
       token: sym.toUpperCase(),
       lpRaw: lp.toString(),
       ...lpHead(f),
-      kind: "withdraw",
+      kind: 'withdraw',
       calls: fromCalls(from, [{ to: t.pool.address, data, value: 0n }]),
     },
   };
@@ -692,12 +692,12 @@ async function debtArgs(a: Args, kind: string) {
   const [tag, sf, st, raw] = a.pos;
   if (!tag || !sf || !st || !raw)
     throw new Error(`usage: btr ${kind} <pool-tag> <FROM> <TO> <lp-raw> --from 0x..`);
-  const from = addrArg(a, "from");
+  const from = addrArg(a, 'from');
   const tf = await resolve(a, sf, tag);
   const tt = await resolve(a, st, tag);
   if (tf.address.toLowerCase() === tt.address.toLowerCase())
-    throw new Error("FROM and TO must differ");
-  const lp = rawArg(raw, "lp-raw");
+    throw new Error('FROM and TO must differ');
+  const lp = rawArg(raw, 'lp-raw');
   return { from, tf, tt, lp, pool: tf.pool.address as `0x${string}` };
 }
 
@@ -705,10 +705,10 @@ async function debtArgs(a: Args, kind: string) {
 async function simDebtSwap(a: Args, d: Awaited<ReturnType<typeof debtArgs>>): Promise<bigint> {
   const [{ swapLiabilityCallData }, { decodeFn }, { POOL_ABI }, { sendDeadline }] =
     await Promise.all([
-      import("../calldata.js"),
-      import("../eth/abi.js"),
-      import("../abis/Pool.js"),
-      import("../pool/index.js"),
+      import('../calldata.js'),
+      import('../eth/abi.js'),
+      import('../abis/Pool.js'),
+      import('../pool/index.js'),
     ]);
   const data = swapLiabilityCallData(
     d.tf.address as `0x${string}`,
@@ -718,19 +718,19 @@ async function simDebtSwap(a: Args, d: Awaited<ReturnType<typeof debtArgs>>): Pr
     sendDeadline(),
   );
   const ret = (await rpcProvider(a.chain, a.o).request({
-    method: "eth_call",
+    method: 'eth_call',
     fresh: true,
-    params: [{ from: d.from, to: d.pool, data }, "latest"],
+    params: [{ from: d.from, to: d.pool, data }, 'latest'],
   })) as string;
-  return decodeFn<bigint>({ abi: POOL_ABI, functionName: "swapLiability", data: ret });
+  return decodeFn<bigint>({ abi: POOL_ABI, functionName: 'swapLiability', data: ret });
 }
 
 /** `btr build-debt-swap`: [swapLiability] FROM-leg shares -> TO-leg shares of `--from`, floored. */
 export async function buildDebtSwap(a: Args): Promise<Res> {
   slipArg(a);
-  const d = await debtArgs(a, "build-debt-swap");
+  const d = await debtArgs(a, 'build-debt-swap');
   const f = await lpFloor(a, () => simDebtSwap(a, d));
-  const { buildSwapLiabilityCalls } = await import("../router/index.js");
+  const { buildSwapLiabilityCalls } = await import('../router/index.js');
   const calls = buildSwapLiabilityCalls(d.pool, {
     tokenFrom: d.tf.address as `0x${string}`,
     tokenTo: d.tt.address as `0x${string}`,
@@ -752,7 +752,7 @@ export async function buildDebtSwap(a: Args): Promise<Res> {
 /** `btr debt-swap-quote`: the swapLiability simulated by eth_call from `--from` (floor 1): the
  *  TO-leg shares the chain would mint now. Read only. */
 export async function debtSwapQuote(a: Args): Promise<Res> {
-  const d = await debtArgs(a, "debt-swap-quote");
+  const d = await debtArgs(a, 'debt-swap-quote');
   const out = await simDebtSwap(a, d);
   const view = { pool: d.tf.pool.tag, lpInRaw: d.lp.toString(), lpOutRaw: out.toString() };
   return { data: view, text: [`${view.pool}: lp in ${view.lpInRaw} -> lp out ${view.lpOutRaw}`] };
@@ -762,9 +762,9 @@ export async function debtSwapQuote(a: Args): Promise<Res> {
  *  return words, unlabelled as in the ABI), read only. */
 export async function lpPreview(a: Args): Promise<Res> {
   const [tag, sym, raw] = a.pos;
-  if (!tag || !sym || !raw) throw new Error("usage: btr lp-preview <pool-tag> <SYMBOL> <lp-raw>");
+  if (!tag || !sym || !raw) throw new Error('usage: btr lp-preview <pool-tag> <SYMBOL> <lp-raw>');
   const t = await resolve(a, sym, tag);
-  const lp = rawArg(raw, "lp-raw");
+  const lp = rawArg(raw, 'lp-raw');
   const [out, second] = await previewWithdraw(a, t.pool.address, t.address, lp);
   const view = {
     pool: t.pool.tag,
@@ -779,12 +779,12 @@ export async function lpPreview(a: Args): Promise<Res> {
 /** `btr depth <IN> <OUT> --amounts 1,10,100`: chain-mode quote at each size (one `/v1/chain/quote`). */
 export async function depth(a: Args): Promise<Res> {
   const [si, so] = a.pos;
-  if (!si || !so) throw new Error("usage: btr depth <IN> <OUT> --amounts 1,10,100");
-  const sizes = need(a, "amounts").split(",");
+  if (!si || !so) throw new Error('usage: btr depth <IN> <OUT> --amounts 1,10,100');
+  const sizes = need(a, 'amounts').split(',');
   const bp = slipArg(a);
   const [{ parseUnits, formatUnits }, { chainQuote, isRefused }] = await Promise.all([
-    import("../utils/format.js"),
-    import("../chain/quote.js"),
+    import('../utils/format.js'),
+    import('../chain/quote.js'),
   ]);
   const tin = await resolve(a, si);
   const tout = await resolve(a, so);
@@ -793,7 +793,7 @@ export async function depth(a: Args): Promise<Res> {
     token_in: tin.address,
     token_out: tout.address,
     amounts_in: sizes.map((x) => hex(parseUnits(x.trim(), tin.decimals))),
-    slippage: { mode: "relative", pbps: Math.round(bp * 100) },
+    slippage: { mode: 'relative', pbps: Math.round(bp * 100) },
   });
   const rows = r.amounts.map((x, i) =>
     isRefused(x)
@@ -809,7 +809,7 @@ export async function depth(a: Args): Promise<Res> {
     data: r,
     text: [
       `${si.toUpperCase()} -> ${so.toUpperCase()}  block ${r.block.number}`,
-      ...table([`IN ${si.toUpperCase()}`, `OUT ${so.toUpperCase()}`, "MIN OUT", "TOL PBPS"], rows),
+      ...table([`IN ${si.toUpperCase()}`, `OUT ${so.toUpperCase()}`, 'MIN OUT', 'TOL PBPS'], rows),
     ],
   };
 }

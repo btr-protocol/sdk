@@ -8,12 +8,12 @@
  * so the CLI/MCP hand out the same bytes unsigned.
  */
 
+import { formatUnits } from '../utils/format';
 import type { Abi } from './abi';
 import { decodeRevert } from './contract';
 import { estimateCallGas } from './gas';
 import { getAccounts, getChainId, waitForTransaction } from './rpc';
 import type { Address, Eip1193Provider, Hex, TransactionReceipt } from './types';
-import { formatUnits } from '../utils/format';
 
 /** One unsigned call: what every builder returns and {@link send} signs. */
 export interface TxCall {

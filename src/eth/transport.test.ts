@@ -404,9 +404,9 @@ describe('httpTransport attests every endpoint before its first use', () => {
     byUrl({ 'http://x': '0x64' });
     const key = `0x${'11'.repeat(32)}` as `0x${string}`;
     const p = privateKeyProvider('http://x', key, 1);
-    await expect(ethCall(p, '0x0000000000000000000000000000000000000001', '0x')).rejects.toBeInstanceOf(
-      RpcNetworkError,
-    );
+    await expect(
+      ethCall(p, '0x0000000000000000000000000000000000000001', '0x'),
+    ).rejects.toBeInstanceOf(RpcNetworkError);
   });
 
   test('every endpoint on the wrong chain fails closed', async () => {
