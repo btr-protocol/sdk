@@ -411,7 +411,7 @@ export async function readCurve(
 }
 
 /** Header word + segment words → curve; null on header 0 or fewer words than `m` claims. */
-function decodeCurve(words: bigint[]): QuarticCurve | null {
+export function decodeCurve(words: bigint[]): QuarticCurve | null {
   const header = words[0] ?? 0n;
   if (header === 0n) return null;
   const m = Number(header & 0xffn);

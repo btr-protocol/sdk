@@ -10,6 +10,7 @@ import { encodeFn } from '../eth/abi';
 import { keccak256 } from '../eth/index';
 import type { Eip1193Provider } from '../eth/types';
 import {
+  decodeCurve,
   MARK_STORE_V5,
   MARK_STORE_V10,
   MARK_WORD_V4,
@@ -1126,5 +1127,38 @@ describe('swapGate membership (Pool.inSwapGate eth_call)', () => {
         WHO,
       ),
     ).rejects.toBe(down);
+  });
+});
+
+/** The back serves a leg's curve as its raw words (`/v1/pools/params` legs.<sym>.curve.words): the
+ *  same header + segment words the chain read decodes, so a client prices from them without a
+ *  layout-specific storage read. Live core-pool WETH curve, 12-04. */
+describe('decodeCurve on back-served words', () => {
+  test('decodes the live WETH curve: 6 segments, the last edge at BPS', () => {
+    const words = [
+      '0x0001f41388000000000000000000000000000000001e0613b61388136a135406',
+      '0x000000ff78a1ee66fffffebe0d73d0f5000001f065fe7d5ffffffea2c10a6170',
+      '0x000000000000000000000000000000000000000000000000ffffffacc2b7618e',
+      '0xffffffffffff8db7ffffffffffb8c81300000001457d712ffffffffd6fd5ffb8',
+      '0x0000000000000000fffffffffffffffffff3d56a538d51c1fffffffffb3f1b0c',
+      '0xffffffffcfc83678ffffffffca70287400000001a127f05dfffffffeb04ae1bd',
+      '0x0000000000000000fffffffffffffffffff3d53fd55e1970000000001445b54e',
+      '0x0000000076808d19ffffffff4bf292f50000000179eac7b5fffffffffff0e654',
+      '0x0000000000000000fffffffffffffffffff3d52de7dd0fe9ffffffffe26300c4',
+      '0x000000243c9b1ff9ffffffe35d63dbe2000000392311b94d000000011eb1cedb',
+      '0x0000000000000000fffffffffffffffffff3d54952c5b168fffffff7e5f33258',
+      '0x0000000294369422000000182c6a3fcc00000042c394151100000039c1b5b65b',
+      '0x0000000000000000fffffffffffffffffff4f1ba3c987534000000c5f90aff36',
+    ].map((w) => BigInt(w));
+    const c = decodeCurve(words);
+    expect(c).not.toBeNull();
+    expect(c!.m).toBe(6);
+    expect(c!.segs).toHaveLength(6);
+    expect(c!.dispRef).toBe(500);
+    expect(c!.boundaries.at(-1)).toBe(10_000);
+  });
+  test('a zero header or a short read is null', () => {
+    expect(decodeCurve([0n])).toBeNull();
+    expect(decodeCurve([6n])).toBeNull();
   });
 });
