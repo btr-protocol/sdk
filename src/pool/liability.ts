@@ -76,7 +76,9 @@ export function feeCredit(fee: number, liab: number, c: number): number {
   return face > 0 && liab > 0 && face <= liab ? face : 0;
 }
 
-/** PoolIOLib.checkRiskFlags(asset.flags, LIABILITY_SWAP_ENABLED_BIT) as a predicate. */
+/** PoolIOLib.checkRiskFlags(asset.flags, LIABILITY_SWAP_ENABLED_BIT) as a predicate. `flags` is a
+ *  canonical v12 word: on a storageVersion-14 pool pass `canonicalFlags(raw, 14, gates)` (./flags),
+ *  never the raw v13 word (bit 5 there is PEGGED). */
 export const liabilitySwapEnabled = (flags: number): boolean =>
   (flags & LIABILITY_SWAP_ENABLED_BIT) !== 0;
 
