@@ -8,8 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { POOL_ABI } from '../abis/Pool';
 import { encodeAbiParameters } from '../eth/abi';
 import type { Address, Eip1193Provider } from '../eth/types';
-import { canonicalFlags } from './flags';
-import { getPoolData } from './index';
+import { getAsset, getPoolData } from './index';
 import { V14_POOL, V14_SLOTS } from './layout.v14.generated';
 import { UnsupportedPoolLayout } from './storage';
 
@@ -128,9 +127,7 @@ describe('getPoolData layout transparency', () => {
     const data = await getPoolData(p, B, TOKENS, 'core');
     expect(data.poolVersion).toBe(14);
     expect(data.assets[0]!.poolVersion).toBe(14);
-    expect(data.assets[0]!.flags).toBe(
-      canonicalFlags(0x03ae, 14, { swapGated: false, depositGated: true })!,
-    );
+    expect(data.assets[0]!.flags).toBe(0x1afa); // 0x03ae (v13) folded with deposit gate closed
     // the same shape as the v12 read
     expect(Object.keys(data.assets[0]!).sort()).toEqual(
       [
@@ -160,9 +157,55 @@ describe('getPoolData layout transparency', () => {
     expect(a.poolVersion).toBe(12);
     expect(b.poolVersion).toBe(14);
     expect(a.assets[0]!.flags).toBe(0x008e);
-    expect(b.assets[0]!.flags).toBe(
-      canonicalFlags(0x008e, 14, { swapGated: false, depositGated: true })!,
-    );
+    expect(b.assets[0]!.flags).toBe(0x0af0); // 0x008e (v13) folded with deposit gate closed
+  });
+
+  test('S2 getPoolData: a flip inside the batch retries and never folds the pre-flip word', async () => {
+    let version = 12;
+    let agg = 0;
+    const slots = v14Slots();
+    const aggs = [
+      agg3([asset({ flags: 0x002e })], [1n]), // produced under v12
+      agg3([asset({ flags: 0x03ae })], [2n]), // produced under v14
+    ];
+    const p = {
+      request: async ({ method, params }: { method: string; params: unknown[] }) => {
+        if (method === 'eth_getCode') return '0x01';
+        if (method === 'eth_blockNumber') return '0x1';
+        if (method === 'eth_getStorageAt') return slots.get(BigInt(params[1] as string)) ?? word(0);
+        const tx = params[0] as { data: string };
+        if (tx.data === '0x403ebd03') return word(version);
+        const r = aggs[agg++]!;
+        version = 14; // the flip lands after the batch is computed
+        return r;
+      },
+    } as unknown as Eip1193Provider;
+    const d = await getPoolData(p, B, TOKENS, 'x');
+    expect(d.poolVersion).toBe(14);
+    // the second (post-flip) batch, folded as v13: 0x03ae -> 0x1afa; the v12 `0x2e` is discarded
+    expect(d.assets[0]!.flags).toBe(0x1afa);
+    expect(agg).toBe(2);
+  });
+
+  test('S2 getAsset: a flip inside the ABI call retries and folds only the post-flip word', async () => {
+    let version = 12;
+    let calls = 0;
+    const slots = v14Slots();
+    const p = {
+      request: async ({ method, params }: { method: string; params: unknown[] }) => {
+        if (method === 'eth_getCode') return '0x01';
+        if (method === 'eth_blockNumber') return '0x1';
+        if (method === 'eth_getStorageAt') return slots.get(BigInt(params[1] as string)) ?? word(0);
+        const tx = params[0] as { data: string };
+        if (tx.data === '0x403ebd03') return word(version);
+        const flags = calls++ === 0 ? 0x002e : 0x03ae;
+        version = 14;
+        return encodeAbiParameters(getAssetOutputs, [asset({ flags })]);
+      },
+    } as unknown as Eip1193Provider;
+    const a = await getAsset(p, B, TOKENS[0]!.address);
+    expect(a.flags).toBe(0x1afa);
+    expect(calls).toBe(2);
   });
 
   test('an unknown storageVersion throws (never guess): 0, 13, 15', async () => {

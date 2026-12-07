@@ -504,25 +504,38 @@ export function curveSlot(curveIndex: readonly bigint[], id: number): bigint | n
   return null;
 }
 
-/** One block tag for a multi-word read, so the words are a single snapshot. A provider that cannot
- *  answer `eth_blockNumber` (a test stub) falls back to `latest`. */
+/** One block tag for a multi-word read, so the words are a single snapshot. A provider that does
+ *  not implement `eth_blockNumber` (-32601) or a unit-test stub (TypeError) cannot pin: fall back
+ *  to `latest` EXPLICITLY. Every other transport/RPC error surfaces (a silent fallback here would
+ *  hide a degraded node behind an unpinned multi-word read). */
 async function pinBlock(provider: Eip1193Provider): Promise<string> {
   try {
     return `0x${(await getBlockNumber(provider)).toString(16)}`;
-  } catch {
-    return 'latest';
+  } catch (e) {
+    const code = (e as { code?: number }).code;
+    if (code === -32601 || e instanceof TypeError) return 'latest';
+    throw e;
   }
 }
 
 /** `slots` at one pinned block, in parallel. */
+async function readSlotsAt(
+  provider: Eip1193Provider,
+  pool: Address,
+  slots: readonly bigint[],
+  block: string,
+): Promise<bigint[]> {
+  const w = await Promise.all(slots.map((s) => getStorageAt(provider, pool, s, block)));
+  return w.map(bigWord);
+}
+
+/** `slots` at one pinned block (`pinBlock`), in parallel. */
 async function readSlots(
   provider: Eip1193Provider,
   pool: Address,
   slots: readonly bigint[],
 ): Promise<bigint[]> {
-  const block = await pinBlock(provider);
-  const w = await Promise.all(slots.map((s) => getStorageAt(provider, pool, s, block)));
-  return w.map(bigWord);
+  return readSlotsAt(provider, pool, slots, await pinBlock(provider));
 }
 
 /** `n` consecutive pool words from `slot`, one block (`readSlots`). */
@@ -693,7 +706,7 @@ function decodeV14Leg(w: V14Words, token: Address, info: PoolLayoutInfo): LegV14
     depositCapCode: Number((w.tok >> 232n) & 0xffffn),
     decimals: Number((w.key >> 16n) & 0x1fn),
     deadSeedPow10: Number((w.tok >> 248n) & 0xffn),
-    flags: canonicalFlags(rawFlags, 14, gates) ?? rawFlags,
+    flags: canonicalFlags(rawFlags, 14, gates)!,
     rawFlags,
     maxLiabWeightBps: Number(w.c3 & 0xffffn),
     oracleBits: Number((w.key >> 27n) & 0xffn),
@@ -811,16 +824,30 @@ export async function readCurve(
   if (info.layout === 14) {
     // Page-3 curve index (8 words x 8 u32 lanes): `curveId u16 | slot u16 << 16`. Every curve,
     // hot or cold, is in this table (`MigrateV14Lib._write` sets a lane for each).
-    const ix = await readWords(provider, pool, V14_SLOTS.CURVE_INDEX, 8);
+    const block = await pinBlock(provider);
+    const ix = await readSlotsAt(
+      provider,
+      pool,
+      Array.from({ length: 8 }, (_, i) => V14_SLOTS.CURVE_INDEX + BigInt(i)),
+      block,
+    );
     for (let j = 0; j < V14_CURVE_INDEX_LANES; j++) {
       const e = (ix[j >> 3]! >> BigInt(32 * (j & 7))) & 0xffffffffn;
       if ((e & 0xffffn) !== BigInt(curveId)) continue;
       const at = e >> 16n;
       if (at === 0n) return null;
-      const header = bigWord(await getStorageAt(provider, pool, at));
+      // Header and segment words at the SAME block: `m` decides how many words the blob has.
+      const header = bigWord(await getStorageAt(provider, pool, at, block));
       const m = Number(header & 0xffn);
       if (m === 0) return null;
-      return decodeCurve(await readWords(provider, pool, at, 1 + 2 * m));
+      return decodeCurve(
+        await readSlotsAt(
+          provider,
+          pool,
+          Array.from({ length: 1 + 2 * m }, (_, i) => at + BigInt(i)),
+          block,
+        ),
+      );
     }
     return null;
   }
@@ -927,7 +954,7 @@ export async function readLegCov(
     return {
       ...decodeCovBits(Number((w.key >> 87n) & 0xffffffffn)),
       ...knee,
-      flags: canonicalFlags(rawFlags, 14, gates) ?? rawFlags,
+      flags: canonicalFlags(rawFlags, 14, gates)!,
     };
   }
   if (info.layout !== 10) throw new Error(`readLegCov: layout ${info.layout} has no covBits`);
