@@ -2,7 +2,7 @@
  * Unit tests for PoolStorage slot packing (no RPC). Mirrors Solidity tight packing:
  * LSB-aligned fields within a 32-byte word.
  */
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { POOL_ABI } from '../abis/Pool';
 import { buildCurve } from '../amm/aimm';
@@ -350,7 +350,7 @@ describe('versioned readers', () => {
     );
   });
 
-  test('storageVersion is re-read after 30s, so an impl upgrade at the same address is seen', async () => {
+  test('a user-facing read detects fresh: a flip at the same address is seen immediately', async () => {
     const pool = `0x${'77'.repeat(20)}` as const;
     let version = 5;
     let calls = 0;
@@ -361,22 +361,13 @@ describe('versioned readers', () => {
         return word(version.toString(16));
       },
     } as unknown as Eip1193Provider;
-    const now = Date.now();
-    const clock = spyOn(Date, 'now').mockReturnValue(now);
-    try {
-      await readSolvencyState(provider, pool);
-      await readSolvencyState(provider, pool);
-      expect(calls).toBe(1);
-      version = 12;
-      clock.mockReturnValue(now + 29_000);
-      await readSolvencyState(provider, pool);
-      expect(calls).toBe(1);
-      clock.mockReturnValue(now + 30_000);
-      await readSolvencyState(provider, pool);
-      expect(calls).toBe(2);
-    } finally {
-      clock.mockRestore();
-    }
+    await readSolvencyState(provider, pool);
+    await readSolvencyState(provider, pool);
+    // fresh on every user-facing read, never a cached layout
+    expect(calls).toBe(2);
+    version = 12;
+    await readSolvencyState(provider, pool);
+    expect(calls).toBe(3);
   });
 
   test('readOracleConfig: off Asset slot 2 on v5; retired versions throw', async () => {

@@ -18,6 +18,9 @@ import { send } from '../eth/send';
 import { type Address, type Eip1193Provider, type Hex, NATIVE_TOKEN } from '../eth/types';
 import { MAX_CLOCK_SKEW_S } from '../utils/constants';
 import { toAsset } from './asset.js';
+import { type PoolGates, canonicalFlags } from './flags.js';
+import { V14_GATE_DEPOSITS, V14_GATE_SWAPS } from './layout.v14.generated.js';
+import { type PoolLayoutInfo, UnsupportedPoolLayout, readPoolLayout } from './storage.js';
 
 // ─────────────────────────────────────────────────────────────
 // Pool ABI (View Functions Only)
@@ -92,23 +95,87 @@ export interface PoolAsset {
   symbol: string;
   name: string;
   decimals: number;
+  /** Risk flags in the SDK's canonical v12 numbering (`canonicalFlags`; v14 folded with gates). */
+  flags?: number;
   reserves: bigint;
   liabilities: bigint;
   coverage: bigint;
+  /** `Pool.storageVersion()` detected from the chain. Same for every asset of the pool. */
+  poolVersion?: number;
 }
 
 export interface PoolData {
   address: Address;
   name: string;
   assets: PoolAsset[];
+  /** `Pool.storageVersion()` detected from the chain (5..9, 12, 14). Always set by `getPoolData`. */
+  poolVersion: number;
 }
 
 // ─────────────────────────────────────────────────────────────
 // Pool Data Fetching
 // ─────────────────────────────────────────────────────────────
 
+/** The pool-wide gates a v14 layout carries; `undefined` off v14 (`canonicalFlags` ignores it). */
+function gatesOf(info: PoolLayoutInfo): PoolGates | undefined {
+  return info.layout === 14
+    ? {
+        swapGated: (info.closedGates & V14_GATE_SWAPS) !== 0,
+        depositGated: (info.closedGates & V14_GATE_DEPOSITS) !== 0,
+      }
+    : undefined;
+}
+
+/** Canonical (v12-numbered) flags for one ABI read; fails closed if the layout is not known. */
+function foldFlags(info: PoolLayoutInfo, raw: number, pool: Address): number {
+  const folded = canonicalFlags(raw, info.storageVersion, gatesOf(info));
+  if (folded === undefined)
+    throw new UnsupportedPoolLayout(pool, info.storageVersion, info.layoutTag);
+  return folded;
+}
+
+/** How many times a read is retried when the pool's layout moves under it. */
+const BOOKEND_ATTEMPTS = 3;
+
 /**
- * Fetch asset data from pool contract
+ * Read data with the pool's layout checked on BOTH sides. A `storageVersion()`/tag flip between
+ * the bookends means the data may have been produced under the other layout (a v12 word decoded as
+ * v13, or the reverse), so the read is retried. The flip is one-way (12 -> 14), so equal bookends
+ * prove the data and the layout agree. After {@link BOOKEND_ATTEMPTS} moving reads, fail closed.
+ */
+async function readBookended<T>(
+  provider: Eip1193Provider,
+  pool: Address,
+  read: () => Promise<T>,
+): Promise<{ info: PoolLayoutInfo; data: T }> {
+  let seen: { before: PoolLayoutInfo; after: PoolLayoutInfo } | undefined;
+  for (let attempt = 0; attempt < BOOKEND_ATTEMPTS; attempt++) {
+    const before = await readPoolLayout(provider, pool);
+    const data = await read();
+    const after = await readPoolLayout(provider, pool);
+    if (
+      before.storageVersion === after.storageVersion &&
+      before.layoutTag === after.layoutTag &&
+      before.layout === after.layout
+    )
+      return { info: after, data };
+    seen = { before, after };
+  }
+  const { before, after } = seen!;
+  throw new UnsupportedPoolLayout(
+    pool,
+    after.storageVersion,
+    after.layoutTag,
+    `pool layout moved during the read at ${pool}: ${before.storageVersion}/${before.layoutTag} -> ` +
+      `${after.storageVersion}/${after.layoutTag} (${BOOKEND_ATTEMPTS} attempts)`,
+  );
+}
+
+/**
+ * Fetch asset data from pool contract. On a v14 pool the ABI's `flags` are the v13 numbering and
+ * the per-leg gates have moved pool-wide; the returned word is folded to the canonical v12
+ * numbering (`canonicalFlags`) exactly as the v12 path served it. The layout is read before and
+ * after the ABI call, so a flip mid-read cannot mis-fold a word produced under the other layout.
  */
 export async function getAsset(
   provider: Eip1193Provider,
@@ -117,12 +184,15 @@ export async function getAsset(
 ): Promise<Asset> {
   const calldata = encodeFn({ abi: POOL_ABI, functionName: 'getAsset', args: [tokenAddress] });
 
-  const result = (await provider.request({
-    method: 'eth_call',
-    params: [{ to: poolAddress, data: calldata }, 'latest'],
-  })) as Hex;
-
-  return toAsset(decodeFn({ abi: POOL_ABI, functionName: 'getAsset', data: result }));
+  const { info, data: asset } = await readBookended(provider, poolAddress, async () => {
+    const result = (await provider.request({
+      method: 'eth_call',
+      params: [{ to: poolAddress, data: calldata }, 'latest'],
+    })) as Hex;
+    return toAsset(decodeFn({ abi: POOL_ABI, functionName: 'getAsset', data: result }));
+  });
+  asset.flags = foldFlags(info, asset.flags, poolAddress);
+  return asset;
 }
 
 /** `PoolState` carrying the `poolSolvencyWad` words the LP exit quotes need: `solvencyCWad` (the pool
@@ -185,7 +255,22 @@ export {
   readLegLpValues,
   shareIndexWad,
 } from './lpValue.js';
-export type { Custody, HookSlot, OracleConfig, RiskConfig } from './storage.js';
+export type {
+  Custody,
+  HookSlot,
+  LegV14,
+  OracleConfig,
+  PoolLayout,
+  PoolLayoutInfo,
+  RiskConfig,
+} from './storage.js';
+export {
+  UnsupportedPoolLayout,
+  readPoolGates,
+  readPoolLayout,
+  readPoolVersion,
+  readLegV14,
+} from './storage.js';
 export type { CovTerms, KneeTerms } from './cov.js';
 export { decodeCovBits, decodeKneeBits, kappaBps } from './cov.js';
 export type { PoolGates } from './flags.js';
@@ -297,25 +382,39 @@ export async function getPoolData(
   poolName: string,
 ): Promise<PoolData> {
   // One aggregate3 for all 2N reads. allowFailure=false, so a reverting leg reverts the whole
-  // eth_call and throws, same contract as the per-token loop this replaced.
-  const res = await multicallStrict<Asset | bigint>(
-    provider,
-    tokens.flatMap((t) => [
-      { address: poolAddress, abi: POOL_ABI, functionName: 'getAsset', args: [t.address] },
-      { address: poolAddress, abi: POOL_ABI, functionName: 'getCoverageRatio', args: [t.address] },
-    ]),
+  // eth_call and throws, same contract as the per-token loop this replaced. The layout is read on
+  // BOTH sides of the batch: if the pool flips mid-read the batch is retried, so a v12 word is
+  // never folded as v13 (or the reverse).
+  const { info, data: res } = await readBookended(provider, poolAddress, () =>
+    multicallStrict<Asset | bigint>(
+      provider,
+      tokens.flatMap((t) => [
+        { address: poolAddress, abi: POOL_ABI, functionName: 'getAsset', args: [t.address] },
+        {
+          address: poolAddress,
+          abi: POOL_ABI,
+          functionName: 'getCoverageRatio',
+          args: [t.address],
+        },
+      ]),
+    ),
   );
 
+  // On v14 the ABI's flags are the v13 numbering and the per-leg gates are gone, so fold them to
+  // the v12 numbering every consumer reads, with the pool-wide gates applied.
   const assets: PoolAsset[] = tokens.map((token, i) => {
     const asset = toAsset(res[i * 2]);
+    const flags = foldFlags(info, asset.flags, poolAddress);
     return {
       token: token.address,
       symbol: token.symbol,
       name: token.name,
       decimals: asset.decimals,
+      flags,
       reserves: asset.reserves,
       liabilities: asset.liabilities,
       coverage: res[i * 2 + 1] as bigint,
+      poolVersion: info.storageVersion,
     };
   });
 
@@ -323,6 +422,7 @@ export async function getPoolData(
     address: poolAddress,
     name: poolName,
     assets,
+    poolVersion: info.storageVersion,
   };
 }
 
