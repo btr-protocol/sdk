@@ -173,7 +173,11 @@ run('v14 fork: the 4-call batch flips the core pool and preserves every leg by t
       const b = before.get(k)!;
       const a = after.get(k)!;
       expect(a.token.toLowerCase()).toBe(k);
-      // economics and config are byte-identical after the flip
+      // Economics and config are byte-identical after the flip. `flags` is deliberately NOT in this
+      // list: the v13 -> v12 fold is lossy for SWAP vs LIABILITY_SWAP. `MigrateV14Lib.remapFlags`
+      // closes the pool swap gate for a v12 leg that was SWAP-on/LIABILITY-off (v12 had no ungated
+      // liability swap), and the v13 word carries only the single SWAP bit, so folding it back sets
+      // BOTH v12 bits. Compare only the lossless fields here.
       for (const f of [
         'reserves',
         'liabilities',
@@ -181,7 +185,6 @@ run('v14 fork: the 4-call batch flips the core pool and preserves every leg by t
         'decimals',
         'curveId',
         'minFeePbps',
-        'flags',
         'oracleBits',
         'covBits',
         'kneeBits',

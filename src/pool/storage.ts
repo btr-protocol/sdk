@@ -21,7 +21,7 @@ import { POOL_ABI } from '../abis/Pool.js';
 import { BPS, MAX_SEGS, type QuarticCurve, type QuarticSeg } from '../amm/aimm.js';
 import { decodeFn, encodeAbiParameters, encodeFn } from '../eth/abi.js';
 import { bytesToHex, hexToBytes, keccak256 } from '../eth/index.js';
-import { getCode } from '../eth/rpc.js';
+import { getBlockNumber, getCode } from '../eth/rpc.js';
 import type { Address, Eip1193Provider, Hex } from '../eth/types.js';
 import { KNEE_BIT, type PoolGates, canonicalFlags } from './flags.js';
 import {
@@ -146,12 +146,14 @@ async function detectOnce(provider: Eip1193Provider, pool: Address): Promise<Poo
   if (storageVersion === STORAGE_V2)
     return { storageVersion, layoutTag: 0, layout: 10, closedGates: 0, profile: 0 };
   if (storageVersion !== POOL_VERSION_V14) throw new UnsupportedPoolLayout(pool, storageVersion, 0);
-  // v14: the slot-5 layout tag is the second, independent half of detection. Require both.
-  const [poolWord, implCopy] = await Promise.all([
-    getStorageAt(provider, pool, V14_SLOTS.POOL_HOT),
-    getStorageAt(provider, pool, V14_SLOTS.IMPL_COPY),
+  // v14: the slot-5 layout tag is the second, independent half of detection. Require both. The
+  // POOL word, the impl copy and the ERC-1967 slot are read at ONE block.
+  const [poolWord, implCopy, implWord] = await readSlots(provider, pool, [
+    V14_SLOTS.POOL_HOT,
+    V14_SLOTS.IMPL_COPY,
+    IMPL_SLOT,
   ]);
-  const w = bigWord(poolWord);
+  const w = poolWord!;
   const layoutTag = Number(bitsOf(w, ...V14_POOL.LAYOUT_TAG));
   if (layoutTag !== LAYOUT_TAG_V14)
     throw new UnsupportedPoolLayout(pool, storageVersion, layoutTag);
@@ -163,10 +165,28 @@ async function detectOnce(provider: Eip1193Provider, pool: Address): Promise<Poo
       layoutTag,
       `unsupported v14 pricing profile ${profile} at ${pool}`,
     );
+  // A nonzero curve-data contract version means the curves are not storage blobs; this SDK has no
+  // reader for that form, so reading any leg would be a guess. Fail closed.
+  const curveVer = Number(bitsOf(w, ...V14_POOL.CURVE_VER));
+  if (curveVer !== 0)
+    throw new UnsupportedPoolLayout(
+      pool,
+      storageVersion,
+      layoutTag,
+      `unsupported v14 curve data version ${curveVer} at ${pool}`,
+    );
   // EIP-1967 impl is a cross-check only: a PoolProxy mirrors it at slot 127. Never the source.
-  const erc1967 = addressAt(await getStorageAt(provider, pool, IMPL_SLOT), 0);
-  const copy = addressAt(implCopy, 0);
-  if (erc1967 !== ZERO_ADDR && copy !== ZERO_ADDR && erc1967.toLowerCase() !== copy.toLowerCase())
+  // v14 pools are proxies, so the copy must exist; a zero copy is not a readable v14 pool.
+  const erc1967 = addressAt(`0x${implWord!.toString(16).padStart(64, '0')}`, 0);
+  const copy = addressOf(implCopy!);
+  if (copy === ZERO_ADDR)
+    throw new UnsupportedPoolLayout(
+      pool,
+      storageVersion,
+      layoutTag,
+      `v14 pool ${pool} has no slot-127 impl copy`,
+    );
+  if (erc1967 !== ZERO_ADDR && erc1967.toLowerCase() !== copy.toLowerCase())
     throw new UnsupportedPoolLayout(
       pool,
       storageVersion,
@@ -182,14 +202,53 @@ async function detectOnce(provider: Eip1193Provider, pool: Address): Promise<Poo
   };
 }
 
+/** One uncached detection, re-read once before refusing (a node can serve a torn upgrade). */
+async function detectWithRetry(provider: Eip1193Provider, pool: Address): Promise<PoolLayoutInfo> {
+  try {
+    return await detectOnce(provider, pool);
+  } catch (e) {
+    if (e instanceof UnsupportedPoolLayout) return await detectOnce(provider, pool);
+    throw e;
+  }
+}
+
+function rememberLayout(
+  provider: Eip1193Provider,
+  pool: Address,
+  info: Promise<PoolLayoutInfo>,
+  at: number,
+): void {
+  const byPool = layouts.get(provider) ?? new Map<string, LayoutEntry>();
+  layouts.set(provider, byPool);
+  const entry = { info, at };
+  byPool.set(pool.toLowerCase(), entry);
+  info.catch(() => {
+    if (byPool.get(pool.toLowerCase()) === entry) byPool.delete(pool.toLowerCase());
+  });
+}
+
 /**
- * Detect `pool`'s layout from the chain: `storageVersion()`; on 14 also the slot-5 `layoutTag`
- * (both required) and the POOL word's gate/profile bytes. Cached per provider and pool for `10 s`;
- * invalidated on a failed detection, and an unknown version/tag re-reads once before the throw.
- * Any unknown combination (0, 13, 15, version 14 with tag != 14, a bad profile, an impl-copy
- * mismatch) throws {@link UnsupportedPoolLayout}: never assume latest or oldest.
+ * Detect `pool`'s layout fresh from the chain: `storageVersion()`; on 14 also the slot-5
+ * `layoutTag` (both required), the POOL word's gates/profile/curve version, and the slot-127 impl
+ * copy. UNCACHED on purpose: this is the entry read of every user-facing method, so a v12 -> v14
+ * flip at the same proxy is seen on the very next call, never decoded through stale offsets. The
+ * result also refreshes the cache the per-leg helpers use.
+ *
+ * Any unknown combination (0, 13, 15, version 14 with tag != 14, a bad profile, a nonzero curve
+ * version, a missing/mismatched impl copy) throws {@link UnsupportedPoolLayout}: never assume
+ * latest or oldest; an unknown version re-reads once before refusing.
  */
 export async function readPoolLayout(
+  provider: Eip1193Provider,
+  pool: Address,
+): Promise<PoolLayoutInfo> {
+  const info = await detectWithRetry(provider, pool);
+  rememberLayout(provider, pool, Promise.resolve(info), Date.now());
+  return info;
+}
+
+/** The cached detection (<= 10 s) used by per-leg helpers inside one public read. */
+async function readPoolLayoutCached(
   provider: Eip1193Provider,
   pool: Address,
 ): Promise<PoolLayoutInfo> {
@@ -199,20 +258,8 @@ export async function readPoolLayout(
   const hit = byPool.get(key);
   const now = Date.now();
   if (hit && now - hit.at < LAYOUT_TTL_MS) return hit.info;
-  const info = (async () => {
-    try {
-      return await detectOnce(provider, pool);
-    } catch (e) {
-      // Re-read before any refusal: a node can serve a torn upgrade (version ahead of the tag).
-      if (e instanceof UnsupportedPoolLayout) return await detectOnce(provider, pool);
-      throw e;
-    }
-  })();
-  const entry = { info, at: now };
-  byPool.set(key, entry);
-  info.catch(() => {
-    if (byPool.get(key) === entry) byPool.delete(key);
-  });
+  const info = detectWithRetry(provider, pool);
+  rememberLayout(provider, pool, info, now);
   return info;
 }
 
@@ -368,11 +415,12 @@ export async function getStorageAt(
   provider: Eip1193Provider,
   address: Address,
   slot: bigint,
+  block = 'latest',
 ): Promise<Hex> {
   const slotHex = `0x${slot.toString(16).padStart(64, '0')}` as Hex;
   return (await provider.request({
     method: 'eth_getStorageAt',
-    params: [address, slotHex, 'latest'],
+    params: [address, slotHex, block],
   })) as Hex;
 }
 
@@ -456,17 +504,39 @@ export function curveSlot(curveIndex: readonly bigint[], id: number): bigint | n
   return null;
 }
 
-/** `n` consecutive pool words from `slot`, one transport round-trip (the tick batch coalesces). */
+/** One block tag for a multi-word read, so the words are a single snapshot. A provider that cannot
+ *  answer `eth_blockNumber` (a test stub) falls back to `latest`. */
+async function pinBlock(provider: Eip1193Provider): Promise<string> {
+  try {
+    return `0x${(await getBlockNumber(provider)).toString(16)}`;
+  } catch {
+    return 'latest';
+  }
+}
+
+/** `slots` at one pinned block, in parallel. */
+async function readSlots(
+  provider: Eip1193Provider,
+  pool: Address,
+  slots: readonly bigint[],
+): Promise<bigint[]> {
+  const block = await pinBlock(provider);
+  const w = await Promise.all(slots.map((s) => getStorageAt(provider, pool, s, block)));
+  return w.map(bigWord);
+}
+
+/** `n` consecutive pool words from `slot`, one block (`readSlots`). */
 async function readWords(
   provider: Eip1193Provider,
   pool: Address,
   slot: bigint,
   n: number,
 ): Promise<bigint[]> {
-  const w = await Promise.all(
-    Array.from({ length: n }, (_, i) => getStorageAt(provider, pool, slot + BigInt(i))),
+  return readSlots(
+    provider,
+    pool,
+    Array.from({ length: n }, (_, i) => slot + BigInt(i)),
   );
-  return w.map((x) => BigInt(x));
 }
 
 /** `LayoutV14Lib.KEY_ROOT = keccak256("btr.pool.v14.key") - 1` (Standard profile KEY slot). */
@@ -500,14 +570,23 @@ function v14IndexEntry(words: readonly bigint[], j: number): number {
 }
 
 /**
- * v14 leg id of `token`, verified against the leg's TOKEN word (a stale index entry naming another
- * token is skipped, exactly as `LayoutV14Lib.legOf` does). `null` when the token is unlisted.
+ * v14 leg id of `token`. Monad profile (`0`): probe `TOKEN_INDEX`, verifying each candidate against
+ * the leg's TOKEN word (a stale entry naming another token is skipped), exactly as
+ * `LayoutV14Lib.legOf` does. Standard profile (`1`): the id IS the KEY's `legId` field at
+ * `keccak(token, KEY_ROOT)`, found only while `decimals != 0` (unlisted = zero KEY). `null` when
+ * the token is unlisted.
  */
 async function v14LegId(
   provider: Eip1193Provider,
   pool: Address,
   token: Address,
+  profile: number,
 ): Promise<number | null> {
+  if (profile === PROFILE_STANDARD) {
+    const key = bigWord(await getStorageAt(provider, pool, mappingBase(token, V14_KEY_ROOT)));
+    if (((key >> 16n) & 0x1fn) === 0n) return null; // decimals 0 = unlisted / delisted
+    return Number((key >> 21n) & 0x3fn);
+  }
   const ix = await readWords(provider, pool, V14_SLOTS.TOKEN_INDEX, 4);
   const want = token.toLowerCase();
   let j = Number(BigInt(token) & 127n);
@@ -543,29 +622,29 @@ async function v14LegWords(
   token: Address,
   info: PoolLayoutInfo,
 ): Promise<V14Words | null> {
-  const id = await v14LegId(provider, pool, token);
+  const id = await v14LegId(provider, pool, token, info.profile);
   if (id === null) return null;
   const base = v14LegBase(id)!;
   const cold = v14ColdRec(id)!;
   const keySlot = info.profile === PROFILE_STANDARD ? mappingBase(token, V14_KEY_ROOT) : base + 2n;
-  const [book, dyn, key, tok, c0, c1, c3] = await Promise.all([
-    getStorageAt(provider, pool, base),
-    getStorageAt(provider, pool, base + 1n),
-    getStorageAt(provider, pool, keySlot),
-    getStorageAt(provider, pool, base + 3n),
-    getStorageAt(provider, pool, cold),
-    getStorageAt(provider, pool, cold + 1n),
-    getStorageAt(provider, pool, cold + 3n),
+  const [book, dyn, key, tok, c0, c1, c3] = await readSlots(provider, pool, [
+    base,
+    base + 1n,
+    keySlot,
+    base + 3n,
+    cold,
+    cold + 1n,
+    cold + 3n,
   ]);
   return {
     id,
-    book: bigWord(book),
-    dyn: bigWord(dyn),
-    key: bigWord(key),
-    tok: bigWord(tok),
-    c0: bigWord(c0),
-    c1: bigWord(c1),
-    c3: bigWord(c3),
+    book: book!,
+    dyn: dyn!,
+    key: key!,
+    tok: tok!,
+    c0: c0!,
+    c1: c1!,
+    c3: c3!,
   };
 }
 
@@ -653,9 +732,9 @@ export async function assetSlot(
   pool: Address,
   key: Address,
 ): Promise<bigint> {
-  const info = await readPoolLayout(provider, pool);
+  const info = await readPoolLayoutCached(provider, pool);
   if (info.layout === 14) {
-    const id = await v14LegId(provider, pool, key);
+    const id = await v14LegId(provider, pool, key, info.profile);
     if (id === null) throw new Error(`v14: token ${key} is not a listed leg of ${pool}`);
     return v14LegBase(id)!;
   }
@@ -1215,19 +1294,31 @@ export async function readMarks(
       uoa: (b & 128) !== 0,
       refBandBps: ((rawFlags >> 9) & 0xf) * DEPEG_STEP_BPS,
     };
-    const [marksWord, laneCls, clsA, clsB] = await Promise.all([
-      getStorageAt(provider, pool, V14_SLOTS.MARKS + BigInt(lane >> 2)),
-      getStorageAt(provider, pool, V14_SLOTS.LANE_CLS),
-      getStorageAt(provider, pool, V14_SLOTS.CLS_A),
-      getStorageAt(provider, pool, V14_SLOTS.CLS_B),
+    const [marksWord, laneCls, clsA, clsB] = await readSlots(provider, pool, [
+      V14_SLOTS.MARKS + BigInt(lane >> 2),
+      V14_SLOTS.LANE_CLS,
+      V14_SLOTS.CLS_A,
+      V14_SLOTS.CLS_B,
     ]);
     const cls: P8Classes = {
-      laneCls: bigWord(laneCls),
-      clsA: bigWord(clsA),
-      clsB: bigWord(clsB),
+      laneCls: laneCls!,
+      clsA: clsA!,
+      clsB: clsB!,
     };
     const fine = ((cls.laneCls >> BigInt(192 + lane)) & 1n) !== 0n;
-    return decodeStoreWord(p8StoreWord(marksWord, null, lane, cls, nowSecs, 3, fine), leg, 3);
+    return decodeStoreWord(
+      p8StoreWord(
+        `0x${marksWord!.toString(16).padStart(64, '0')}`,
+        null,
+        lane,
+        cls,
+        nowSecs,
+        3,
+        fine,
+      ),
+      leg,
+      3,
+    );
   }
   const wire = wireOf(info.storageVersion);
   const [slot2, implWord] = await Promise.all([

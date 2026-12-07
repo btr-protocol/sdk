@@ -39,7 +39,14 @@ export interface PoolGates {
 const V12_DEPEG_SHIFT = 12;
 
 /** v13 bit → v12 bits. v13 SWAP also opens liability swaps and cross exits, so it sets both v12
- *  enables; v13 STALE_GRACE lands on v12 bit 2, which neither halts nor opens. */
+ *  enables; v13 STALE_GRACE lands on v12 bit 2, which neither halts nor opens.
+ *
+ *  LOSSY, one way. `MigrateV14Lib.remapFlags` (dex-evm e3472d0f, ~L101-118) sees the v12 word
+ *  SWAP-on/LIABILITY-off and closes the pool swap gate for that leg, because v12 then had no
+ *  ungated liability swap; the v13 word carries only the single SWAP bit. Folding it back therefore
+ *  always sets BOTH v12 bits, so a leg that was SWAP-on/LIABILITY-off reads LIABILITY-on after the
+ *  fold. That is the intended canonical direction (v13 is the server's numbering); consumers that
+ *  must distinguish the two read the raw word/gate, never this fold. */
 const V13_TO_V12: readonly (readonly [number, number])[] = [
   [FLAGS_V13.HALT_BIT, HALT_BIT],
   [FLAGS_V13.SWAP_ENABLED_BIT, SWAP_ENABLED_BIT | LIABILITY_SWAP_ENABLED_BIT],

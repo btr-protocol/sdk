@@ -58,7 +58,15 @@ describe('toAsset — a decoded getAsset tuple is shaped as `Asset` says', () =>
   });
 
   test('getAsset returns the shaped row', async () => {
-    const provider = { request: async () => encoded } as never;
+    // getAsset detects the layout first; answer `storageVersion()` with v12 and the ABI call with
+    // the encoded Asset.
+    const provider = {
+      request: async ({ method, params }: { method: string; params: unknown[] }) => {
+        if (method === 'eth_call' && (params[0] as { data?: string }).data === '0x403ebd03')
+          return `0x${'c'.padStart(64, '0')}`;
+        return encoded;
+      },
+    } as never;
     const a = await getAsset(provider, row.anchor as Hex, row.anchor as Hex);
     expect(a.covBits).toBe(0x8660_8c28);
   });

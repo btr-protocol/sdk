@@ -5,7 +5,8 @@
  * The leg table and flags are the post-flip fork values: new id ← old index ← token and the v13
  * numbering's per-leg word. Tokens are concrete addresses (index probe = uint160 & 127).
  */
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
+import { keccak256 } from '../eth/index';
 import type { Eip1193Provider } from '../eth/types';
 import { decodeCovBits, decodeKneeBits } from './cov';
 import { canonicalFlags } from './flags';
@@ -13,6 +14,7 @@ import {
   LAYOUT_TAG_V14,
   POOL_VERSION_V14,
   V14_COLD,
+  V14_KEY_ROOT_TEXT,
   V14_POOL,
   V14_SLOTS,
   v14ColdRec,
@@ -20,6 +22,7 @@ import {
 } from './layout.v14.generated';
 import {
   UnsupportedPoolLayout,
+  mappingBase,
   readClassHead,
   readCurve,
   readCustody,
@@ -93,6 +96,8 @@ function v14Slots(): Map<bigint, string> {
   pool = put(pool, 0, 8, 2); // bit 1 = deposits closed
   pool = put(pool, 168, 40, 970_000_000n);
   s.set(V14_SLOTS.POOL_HOT, word(pool));
+  // A v14 pool is a PoolProxy: the slot-127 impl copy must exist (detection requires it).
+  s.set(V14_SLOTS.IMPL_COPY, word(`0x${'11'.repeat(20)}`));
 
   // TOKEN_INDEX: 128 u8 lanes, entry id + 1 at lane uint160(token) & 127.
   const ix = [0n, 0n, 0n, 0n];
@@ -207,6 +212,18 @@ describe('v14 layout detection', () => {
     await expect(readPoolLayout(providerWith(14, profSlots), POOL)).rejects.toBeInstanceOf(
       UnsupportedPoolLayout,
     );
+    // a nonzero curve-data contract version (PH_CURVE_VER): no storage-blob reader exists
+    const curveSlots = v14Slots();
+    curveSlots.set(V14_SLOTS.POOL_HOT, word(put(put(0n, 112, 32, 14), 216, 8, 1)));
+    await expect(readPoolLayout(providerWith(14, curveSlots), POOL)).rejects.toBeInstanceOf(
+      UnsupportedPoolLayout,
+    );
+    // a missing slot-127 impl copy: a v14 pool is a PoolProxy, so it must exist
+    const noCopy = v14Slots();
+    noCopy.delete(V14_SLOTS.IMPL_COPY);
+    await expect(readPoolLayout(providerWith(14, noCopy), POOL)).rejects.toBeInstanceOf(
+      UnsupportedPoolLayout,
+    );
     // EIP-1967 impl and the proxy's slot-127 copy disagree: cross-check fails closed
     const implSlots = v14Slots();
     implSlots.set(
@@ -222,7 +239,7 @@ describe('v14 layout detection', () => {
     expect((await readPoolLayout(providerWith(14, implSlots), POOL)).layout).toBe(14);
   });
 
-  test('cache <= 10 s and it re-reads across a v12 -> v14 flip', async () => {
+  test('readPoolLayout is fresh: a v12 -> v14 flip is seen on the very next call', async () => {
     let version = 12;
     let calls = 0;
     const slots = v14Slots();
@@ -236,24 +253,14 @@ describe('v14 layout detection', () => {
         return slots.get(BigInt(params[1] as string)) ?? word(0);
       },
     } as unknown as Eip1193Provider;
-    const now = Date.now();
-    const clock = spyOn(Date, 'now').mockReturnValue(now);
-    try {
-      expect((await readPoolLayout(provider, POOL)).layout).toBe(10);
-      expect((await readPoolLayout(provider, POOL)).layout).toBe(10);
-      expect(calls).toBe(1);
-      // the flip lands; still inside the TTL the cache answers the old layout
-      version = 14;
-      clock.mockReturnValue(now + 9_000);
-      expect((await readPoolLayout(provider, POOL)).layout).toBe(10);
-      expect(calls).toBe(1);
-      // after 10 s the same proxy is seen as v14, no restart
-      clock.mockReturnValue(now + 10_000);
-      expect((await readPoolLayout(provider, POOL)).layout).toBe(14);
-      expect(calls).toBe(2);
-    } finally {
-      clock.mockRestore();
-    }
+    expect((await readPoolLayout(provider, POOL)).layout).toBe(10);
+    expect((await readPoolLayout(provider, POOL)).layout).toBe(10);
+    // fresh, not cached: two reads, two version calls
+    expect(calls).toBe(2);
+    // the flip lands; the next read sees v14 immediately, inside any former TTL
+    version = 14;
+    expect((await readPoolLayout(provider, POOL)).layout).toBe(14);
+    expect(calls).toBe(3);
   });
 
   test('an unknown layout is refused before any leg slot is read', async () => {
@@ -368,6 +375,42 @@ describe('v14 leg storage decode (post-flip fixture)', () => {
   test('an unlisted token has no v14 leg record (loud)', async () => {
     const p = providerWith(14, slots);
     await expect(readLegV14(p, POOL, `0x${'99'.repeat(20)}`)).rejects.toThrow('not a listed leg');
+  });
+
+  test('Standard profile (1): the leg id comes from the KEY at KEY_ROOT, not TOKEN_INDEX', async () => {
+    const token = tok(30);
+    const id = 3;
+    const s = new Map<bigint, string>();
+    let pool = put(0n, ...V14_POOL.LAYOUT_TAG, 14);
+    pool = put(pool, 24, 8, 1); // legCount
+    pool = put(pool, 32, 8, 1); // curveCount
+    pool = put(pool, 224, 8, 1); // profile = Standard
+    s.set(V14_SLOTS.POOL_HOT, word(pool));
+    s.set(V14_SLOTS.IMPL_COPY, word(`0x${'11'.repeat(20)}`));
+    const keyRoot = BigInt(keccak256(new TextEncoder().encode(V14_KEY_ROOT_TEXT))) - 1n;
+    let key = 0x002en; // flags
+    key = put(key, 16, 5, 6); // decimals != 0 => listed
+    key = put(key, 21, 6, id); // legId
+    key = put(key, 27, 8, 7); // oracle lane
+    s.set(mappingBase(token, keyRoot), word(key));
+    const base = v14LegBase(id)!;
+    s.set(base, word(10n | (20n << 128n)));
+    s.set(base + 1n, word(10n ** 18n));
+    s.set(base + 3n, word(BigInt(token)));
+    const cold = v14ColdRec(id)!;
+    s.set(cold, word(1n << 160n)); // curveId 1
+    s.set(cold + 1n, word(0));
+    s.set(cold + 3n, word(0));
+    const leg = await readLegV14(providerWith(14, s), POOL, token);
+    expect(leg.token).toBe(token);
+    expect(leg.rawFlags).toBe(0x002e);
+    expect(leg.decimals).toBe(6);
+    expect(leg.reserves).toBe(10n);
+    expect(leg.curveId).toBe(1);
+    // unlisted: a zero KEY (decimals 0) is not a leg
+    await expect(readLegV14(providerWith(14, s), POOL, `0x${'77'.repeat(20)}`)).rejects.toThrow(
+      'not a listed leg',
+    );
   });
 });
 

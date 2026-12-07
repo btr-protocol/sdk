@@ -18,9 +18,9 @@ import { send } from '../eth/send';
 import { type Address, type Eip1193Provider, type Hex, NATIVE_TOKEN } from '../eth/types';
 import { MAX_CLOCK_SKEW_S } from '../utils/constants';
 import { toAsset } from './asset.js';
-import { canonicalFlags } from './flags.js';
+import { type PoolGates, canonicalFlags } from './flags.js';
 import { V14_GATE_DEPOSITS, V14_GATE_SWAPS } from './layout.v14.generated.js';
-import { readPoolLayout } from './storage.js';
+import { type PoolLayoutInfo, UnsupportedPoolLayout, readPoolLayout } from './storage.js';
 
 // ─────────────────────────────────────────────────────────────
 // Pool ABI (View Functions Only)
@@ -96,12 +96,12 @@ export interface PoolAsset {
   name: string;
   decimals: number;
   /** Risk flags in the SDK's canonical v12 numbering (`canonicalFlags`; v14 folded with gates). */
-  flags: number;
+  flags?: number;
   reserves: bigint;
   liabilities: bigint;
   coverage: bigint;
   /** `Pool.storageVersion()` detected from the chain. Same for every asset of the pool. */
-  poolVersion: number;
+  poolVersion?: number;
 }
 
 export interface PoolData {
@@ -109,15 +109,35 @@ export interface PoolData {
   name: string;
   assets: PoolAsset[];
   /** `Pool.storageVersion()` detected from the chain (5..9, 12, 14). Same for every asset. */
-  poolVersion: number;
+  poolVersion?: number;
 }
 
 // ─────────────────────────────────────────────────────────────
 // Pool Data Fetching
 // ─────────────────────────────────────────────────────────────
 
+/** The pool-wide gates a v14 layout carries; `undefined` off v14 (`canonicalFlags` ignores it). */
+function gatesOf(info: PoolLayoutInfo): PoolGates | undefined {
+  return info.layout === 14
+    ? {
+        swapGated: (info.closedGates & V14_GATE_SWAPS) !== 0,
+        depositGated: (info.closedGates & V14_GATE_DEPOSITS) !== 0,
+      }
+    : undefined;
+}
+
+/** Canonical (v12-numbered) flags for one ABI read; fails closed if the layout is not known. */
+function foldFlags(info: PoolLayoutInfo, raw: number, pool: Address): number {
+  const folded = canonicalFlags(raw, info.storageVersion, gatesOf(info));
+  if (folded === undefined)
+    throw new UnsupportedPoolLayout(pool, info.storageVersion, info.layoutTag);
+  return folded;
+}
+
 /**
- * Fetch asset data from pool contract
+ * Fetch asset data from pool contract. On a v14 pool the ABI's `flags` are the v13 numbering and
+ * the per-leg gates have moved pool-wide; the returned word is folded to the canonical v12
+ * numbering (`canonicalFlags`) exactly as the v12 path served it.
  */
 export async function getAsset(
   provider: Eip1193Provider,
@@ -131,7 +151,10 @@ export async function getAsset(
     params: [{ to: poolAddress, data: calldata }, 'latest'],
   })) as Hex;
 
-  return toAsset(decodeFn({ abi: POOL_ABI, functionName: 'getAsset', data: result }));
+  const asset = toAsset(decodeFn({ abi: POOL_ABI, functionName: 'getAsset', data: result }));
+  const info = await readPoolLayout(provider, poolAddress);
+  asset.flags = foldFlags(info, asset.flags, poolAddress);
+  return asset;
 }
 
 /** `PoolState` carrying the `poolSolvencyWad` words the LP exit quotes need: `solvencyCWad` (the pool
@@ -330,21 +353,14 @@ export async function getPoolData(
     ]),
   );
 
-  // Detect the layout from the chain once per pool. On v14 the ABI's flags are the v13 numbering
-  // and the per-leg gates are gone, so fold them to the v12 numbering every consumer reads, with
-  // the pool-wide gates applied.
+  // Detect the layout from the chain once per pool (fresh: never decode a flipped pool with stale
+  // offsets). On v14 the ABI's flags are the v13 numbering and the per-leg gates are gone, so fold
+  // them to the v12 numbering every consumer reads, with the pool-wide gates applied.
   const info = await readPoolLayout(provider, poolAddress);
-  const gates =
-    info.layout === 14
-      ? {
-          swapGated: (info.closedGates & V14_GATE_SWAPS) !== 0,
-          depositGated: (info.closedGates & V14_GATE_DEPOSITS) !== 0,
-        }
-      : undefined;
 
   const assets: PoolAsset[] = tokens.map((token, i) => {
     const asset = toAsset(res[i * 2]);
-    const flags = canonicalFlags(asset.flags, info.storageVersion, gates) ?? asset.flags;
+    const flags = foldFlags(info, asset.flags, poolAddress);
     return {
       token: token.address,
       symbol: token.symbol,
