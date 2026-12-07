@@ -5,7 +5,8 @@
  * solc's own `storageLayout`; they are the only place either number appears, and every decoder
  * reads them. `POOL_STRUCTS.Asset` is the v2 pool's `Asset` layout (storage version 12),
  * `POOL_STRUCTS.AssetV5` the v1 fleet's (5..9): `assetStructOf(layout)` picks one.
- * `PoolStorage` slots are picked by `Pool.storageVersion()` (`readStorageVersion`): v5
+ * `PoolStorage` slots are picked by `readPoolLayout` (`Pool.storageVersion()` plus, on v14, the
+ * slot-5 `layoutTag`): v5
  * (`layout.v5.generated.ts`: no mark in the pool; the impl's `MarkStore`; storage versions 5..9) and
  * v10 (`layout.v10.generated.ts`, storage version 12: leg records and curves in the area behind
  * `legIndex` / `curveIndex`). Storage versions 2..4 are retired and throw. Dispatch is exact: a
@@ -22,7 +23,25 @@ import { decodeFn, encodeAbiParameters, encodeFn } from '../eth/abi.js';
 import { bytesToHex, hexToBytes, keccak256 } from '../eth/index.js';
 import { getCode } from '../eth/rpc.js';
 import type { Address, Eip1193Provider, Hex } from '../eth/types.js';
+import { KNEE_BIT, type PoolGates, canonicalFlags } from './flags.js';
+import {
+  LAYOUT_TAG_V14,
+  POOL_VERSION_V14,
+  PROFILE_MONAD,
+  PROFILE_STANDARD,
+  V14_CURVE_INDEX_LANES,
+  V14_FLAGS,
+  V14_GATE_DEPOSITS,
+  V14_GATE_SWAPS,
+  V14_KEY_ROOT_TEXT,
+  V14_POOL,
+  V14_SLOTS,
+  V14_TOKEN_INDEX_LANES,
+  v14ColdRec,
+  v14LegBase,
+} from './layout.v14.generated.js';
 import { STORAGE_V2, isLegacyLayout } from './storageVersion.js';
+export { CLASS_ROWS_BIT, KNEE_BIT } from './flags.js';
 
 /** EIP-7528 native sentinel + Solidity address(0): both map to PoolStorage.wnative. */
 const NATIVE_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
@@ -60,41 +79,164 @@ export {
 
 /** `Pool.storageVersion()`. */
 const STORAGE_VERSION_SELECTOR = '0x403ebd03';
-/** How long a read `storageVersion()` serves (the back's cadence): a v1 -> v2 impl upgrade at the
- *  same address is seen within this. */
-const STORAGE_VERSION_TTL_MS = 30_000;
-const versions = new WeakMap<Eip1193Provider, Map<string, { v: Promise<number>; at: number }>>();
+/** How long a detected layout serves a read. `<= 10 s`: a v12 -> v14 upgrade at the SAME proxy is
+ *  seen within this without a restart, and a user-facing read re-reads before refusing. */
+const LAYOUT_TTL_MS = 10_000;
+
+/** ERC-1967 implementation slot; a PoolProxy mirrors it at `IMPL_COPY` (slot 127, v14). */
+const IMPL_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbcn;
+
+/** The storage layouts this SDK decodes. `14` is the v14 Design B layout. */
+export type PoolLayout = 5 | 10 | 14;
+
+/** Detected layout of one pool. `layoutTag`, `closedGates` and `profile` are 0 off v14. v14 is
+ *  identified by `storageVersion() == 14` AND the slot-5 `layoutTag == 14`; a version alone is
+ *  never enough, and the EIP-1967 impl address is used only as a cross-check. */
+export interface PoolLayoutInfo {
+  storageVersion: number;
+  layoutTag: number;
+  layout: PoolLayout;
+  /** POOL word `~openGates`: bit 0 = swaps closed (`GATE_SWAPS`), bit 1 = deposits closed. */
+  closedGates: number;
+  /** `CHAIN_PRICING`: 0 = Monad (KEY beside BOOK), 1 = Standard (KEY at `KEY_ROOT`). */
+  profile: number;
+}
+
+/** A pool answered a `storageVersion()` / layout tag this SDK has no layout for. Never assumed
+ *  latest or oldest: fail closed and loud. */
+export class UnsupportedPoolLayout extends Error {
+  readonly pool: Address;
+  readonly storageVersion: number;
+  readonly layoutTag: number;
+  constructor(pool: Address, storageVersion: number, layoutTag: number, detail?: string) {
+    super(
+      detail ??
+        `unsupported storageVersion ${storageVersion} at ${pool}: no layout for layoutTag ${layoutTag}`,
+    );
+    this.name = 'UnsupportedPoolLayout';
+    this.pool = pool;
+    this.storageVersion = storageVersion;
+    this.layoutTag = layoutTag;
+  }
+}
+
+interface LayoutEntry {
+  info: Promise<PoolLayoutInfo>;
+  at: number;
+}
+const layouts = new WeakMap<Eip1193Provider, Map<string, LayoutEntry>>();
+
+/** A storage word that may come back as the empty `0x` (some nodes) as 0. */
+const bigWord = (h: Hex): bigint => (h === '0x' || h === '0x0' ? 0n : BigInt(h));
+const bitsOf = (w: bigint, off: number, width: number): bigint =>
+  (w >> BigInt(off)) & ((1n << BigInt(width)) - 1n);
+
+async function callStorageVersion(provider: Eip1193Provider, pool: Address): Promise<number> {
+  const r = (await provider.request({
+    method: 'eth_call',
+    params: [{ to: pool, data: STORAGE_VERSION_SELECTOR }, 'latest'],
+  })) as Hex;
+  return Number(bigWord(r));
+}
+
+async function detectOnce(provider: Eip1193Provider, pool: Address): Promise<PoolLayoutInfo> {
+  const storageVersion = await callStorageVersion(provider, pool);
+  if (isLegacyLayout(storageVersion))
+    return { storageVersion, layoutTag: 0, layout: 5, closedGates: 0, profile: 0 };
+  if (storageVersion === STORAGE_V2)
+    return { storageVersion, layoutTag: 0, layout: 10, closedGates: 0, profile: 0 };
+  if (storageVersion !== POOL_VERSION_V14) throw new UnsupportedPoolLayout(pool, storageVersion, 0);
+  // v14: the slot-5 layout tag is the second, independent half of detection. Require both.
+  const [poolWord, implCopy] = await Promise.all([
+    getStorageAt(provider, pool, V14_SLOTS.POOL_HOT),
+    getStorageAt(provider, pool, V14_SLOTS.IMPL_COPY),
+  ]);
+  const w = bigWord(poolWord);
+  const layoutTag = Number(bitsOf(w, ...V14_POOL.LAYOUT_TAG));
+  if (layoutTag !== LAYOUT_TAG_V14)
+    throw new UnsupportedPoolLayout(pool, storageVersion, layoutTag);
+  const profile = Number(bitsOf(w, ...V14_POOL.PROFILE));
+  if (profile !== PROFILE_MONAD && profile !== PROFILE_STANDARD)
+    throw new UnsupportedPoolLayout(
+      pool,
+      storageVersion,
+      layoutTag,
+      `unsupported v14 pricing profile ${profile} at ${pool}`,
+    );
+  // EIP-1967 impl is a cross-check only: a PoolProxy mirrors it at slot 127. Never the source.
+  const erc1967 = addressAt(await getStorageAt(provider, pool, IMPL_SLOT), 0);
+  const copy = addressAt(implCopy, 0);
+  if (erc1967 !== ZERO_ADDR && copy !== ZERO_ADDR && erc1967.toLowerCase() !== copy.toLowerCase())
+    throw new UnsupportedPoolLayout(
+      pool,
+      storageVersion,
+      layoutTag,
+      `impl mismatch at ${pool}: ERC-1967 ${erc1967} != slot-127 copy ${copy}`,
+    );
+  return {
+    storageVersion,
+    layoutTag,
+    layout: 14,
+    closedGates: Number(bitsOf(w, ...V14_POOL.CLOSED_GATES)),
+    profile,
+  };
+}
 
 /**
- * `Pool.storageVersion()`: 5..9 = layout v5 (`POOL_STORAGE_V5`), 12 = layout v10
- * (`POOL_STORAGE_V10`, the v2 pool); any other version throws (`poolStorageOf`). Cached per
- * provider and pool for `STORAGE_VERSION_TTL_MS`: a pool's layout moves only with an impl upgrade,
- * which the next read after the TTL picks up.
+ * Detect `pool`'s layout from the chain: `storageVersion()`; on 14 also the slot-5 `layoutTag`
+ * (both required) and the POOL word's gate/profile bytes. Cached per provider and pool for `10 s`;
+ * invalidated on a failed detection, and an unknown version/tag re-reads once before the throw.
+ * Any unknown combination (0, 13, 15, version 14 with tag != 14, a bad profile, an impl-copy
+ * mismatch) throws {@link UnsupportedPoolLayout}: never assume latest or oldest.
  */
-function readStorageVersion(provider: Eip1193Provider, pool: Address): Promise<number> {
-  const byPool = versions.get(provider) ?? new Map<string, { v: Promise<number>; at: number }>();
-  versions.set(provider, byPool);
+export async function readPoolLayout(
+  provider: Eip1193Provider,
+  pool: Address,
+): Promise<PoolLayoutInfo> {
+  const byPool = layouts.get(provider) ?? new Map<string, LayoutEntry>();
+  layouts.set(provider, byPool);
   const key = pool.toLowerCase();
   const hit = byPool.get(key);
   const now = Date.now();
-  if (hit && now - hit.at < STORAGE_VERSION_TTL_MS) return hit.v;
-  const v = (
-    provider.request({
-      method: 'eth_call',
-      params: [{ to: pool, data: STORAGE_VERSION_SELECTOR }, 'latest'],
-    }) as Promise<Hex>
-  ).then((r) => Number(BigInt(r)));
-  const entry = { v, at: now };
+  if (hit && now - hit.at < LAYOUT_TTL_MS) return hit.info;
+  const info = (async () => {
+    try {
+      return await detectOnce(provider, pool);
+    } catch (e) {
+      // Re-read before any refusal: a node can serve a torn upgrade (version ahead of the tag).
+      if (e instanceof UnsupportedPoolLayout) return await detectOnce(provider, pool);
+      throw e;
+    }
+  })();
+  const entry = { info, at: now };
   byPool.set(key, entry);
-  v.catch(() => {
+  info.catch(() => {
     if (byPool.get(key) === entry) byPool.delete(key);
   });
-  return v;
+  return info;
+}
+
+/** `Pool.storageVersion()` alone (layout detection still requires the v14 tag). */
+export async function readPoolVersion(provider: Eip1193Provider, pool: Address): Promise<number> {
+  return (await readPoolLayout(provider, pool)).storageVersion;
+}
+
+/** A v14 pool's pool-wide gates. `swapGated` / `depositGated` are the v12 per-leg bit's new home:
+ *  a closed gate is the POOL word's set bit. Throws on a non-v14 pool. */
+export async function readPoolGates(provider: Eip1193Provider, pool: Address): Promise<PoolGates> {
+  const info = await readPoolLayout(provider, pool);
+  if (info.layout !== 14)
+    throw new Error(`readPoolGates: pool ${pool} is layout ${info.layout}, not v14`);
+  return {
+    swapGated: (info.closedGates & V14_GATE_SWAPS) !== 0,
+    depositGated: (info.closedGates & V14_GATE_DEPOSITS) !== 0,
+  };
 }
 
 /** The layout family of a `Pool.storageVersion()`, as the back's core `PoolLayout::of` serves it
  *  (core/src/storage.rs): 5..=9 layout 5, 12 layout 10 (the v2 pool). Retired 2..4, 10, 11 and
- *  anything else throw, so a pool is never read through another layout's slots. */
+ *  anything else throw, so a pool is never read through another layout's slots. v14 is deliberately
+ *  NOT resolved here: a version alone cannot prove it (`readPoolLayout` requires the tag too). */
 export function layoutOf(storageVersion: number): 5 | 10 {
   if (isLegacyLayout(storageVersion)) return 5;
   if (storageVersion === STORAGE_V2) return 10;
@@ -142,10 +284,6 @@ export interface HookSlot {
   lastCreditAt: number;
 }
 
-/** `PoolConstantsLib.CLASS_ROWS_BIT`: the leg has a peg family or a risk row (store-owned flag). */
-export const CLASS_ROWS_BIT = 1 << 7;
-/** `PoolConstantsLib.KNEE_BIT`: the leg carries a knee (`Asset.kneeBits`, κ₂ > 0); derived. */
-export const KNEE_BIT = 1 << 1;
 /** `PoolConstantsLib.MAX_FAMILY`: highest peg-family id and row key (0 = the leg's default row). */
 export const MAX_FAMILY = 4;
 
@@ -331,53 +469,248 @@ async function readWords(
   return w.map((x) => BigInt(x));
 }
 
+/** `LayoutV14Lib.KEY_ROOT = keccak256("btr.pool.v14.key") - 1` (Standard profile KEY slot). */
+const V14_KEY_ROOT = BigInt(keccak256(new TextEncoder().encode(V14_KEY_ROOT_TEXT))) - 1n;
+
+const M128 = (1n << 128n) - 1n;
+const U72 = (1n << 72n) - 1n;
+
+/** An address from a storage word's low 160 bits. */
+const addressOf = (w: bigint): Address =>
+  `0x${(w & ((1n << 160n) - 1n)).toString(16).padStart(40, '0')}` as Address;
+
+/** `LayoutV14Lib.minLiqOf`: `m << 5 | e` → `m * 10^e` token units. */
+export function minLiqOf(code: number): bigint {
+  return BigInt(code >> 5) * 10n ** BigInt(code & 31);
+}
+
+/** `LayoutV14Lib.hwDec`: an exposure code `m u17 << 7 | e u7` → `m << e`, saturating at 2^88-1. */
+export function hwDec(code: number): bigint {
+  const m = BigInt(code >> 7);
+  const e = BigInt(code & 127);
+  if (m === 0n) return 0n;
+  const v = m << e;
+  return v > M88 ? M88 : v;
+}
+const M88 = (1n << 88n) - 1n;
+
+/** v14 `TOKEN_INDEX` entry `j` (`id + 1`, u8 lanes): 0 = empty. */
+function v14IndexEntry(words: readonly bigint[], j: number): number {
+  return Number((words[j >> 5]! >> BigInt(8 * (j & 31))) & 0xffn);
+}
+
 /**
- * The base slot of `token`'s `Asset` (its record): v10 through `legIndex`, falling back to the
- * `unlisted` mapping entry (slot 4) as `assetOf` does; v5..9 the `assets` mapping entry (slot 4).
- * `Custody` sits at +3 and `ClassHead` at +4 on v10. `key` = the resolved storage key.
+ * v14 leg id of `token`, verified against the leg's TOKEN word (a stale index entry naming another
+ * token is skipped, exactly as `LayoutV14Lib.legOf` does). `null` when the token is unlisted.
+ */
+async function v14LegId(
+  provider: Eip1193Provider,
+  pool: Address,
+  token: Address,
+): Promise<number | null> {
+  const ix = await readWords(provider, pool, V14_SLOTS.TOKEN_INDEX, 4);
+  const want = token.toLowerCase();
+  let j = Number(BigInt(token) & 127n);
+  for (let n = 0; n < V14_TOKEN_INDEX_LANES; n++) {
+    const e = v14IndexEntry(ix, j);
+    if (e === 0) return null;
+    const id = e - 1;
+    const base = v14LegBase(id);
+    if (base === null) return null;
+    const [tok] = await Promise.all([getStorageAt(provider, pool, base + 3n)]);
+    if (addressAt(tok, 0).toLowerCase() === want) return id;
+    j = (j + 1) & 127;
+  }
+  return null;
+}
+
+/** One v14 leg's raw words: BOOK, DYN, KEY, TOKEN, cold C0/C1/C3. Never leaves this module. */
+interface V14Words {
+  id: number;
+  book: bigint;
+  dyn: bigint;
+  key: bigint;
+  tok: bigint;
+  c0: bigint;
+  c1: bigint;
+  c3: bigint;
+}
+
+/** Read a v14 leg's words from its `legBase` (Monad profile) or `KEY_ROOT` (Standard). */
+async function v14LegWords(
+  provider: Eip1193Provider,
+  pool: Address,
+  token: Address,
+  info: PoolLayoutInfo,
+): Promise<V14Words | null> {
+  const id = await v14LegId(provider, pool, token);
+  if (id === null) return null;
+  const base = v14LegBase(id)!;
+  const cold = v14ColdRec(id)!;
+  const keySlot = info.profile === PROFILE_STANDARD ? mappingBase(token, V14_KEY_ROOT) : base + 2n;
+  const [book, dyn, key, tok, c0, c1, c3] = await Promise.all([
+    getStorageAt(provider, pool, base),
+    getStorageAt(provider, pool, base + 1n),
+    getStorageAt(provider, pool, keySlot),
+    getStorageAt(provider, pool, base + 3n),
+    getStorageAt(provider, pool, cold),
+    getStorageAt(provider, pool, cold + 1n),
+    getStorageAt(provider, pool, cold + 3n),
+  ]);
+  return {
+    id,
+    book: bigWord(book),
+    dyn: bigWord(dyn),
+    key: bigWord(key),
+    tok: bigWord(tok),
+    c0: bigWord(c0),
+    c1: bigWord(c1),
+    c3: bigWord(c3),
+  };
+}
+
+/** The v14 leg fields the v12 `getAsset` path exposes, plus `token` and the raw v13 `flags`. No leg
+ *  id: tokens/symbols are the keys, the index is internal. `flags` is folded to the v12 numbering
+ *  (`canonicalFlags`) so every consumer reads one numbering; `rawFlags` keeps the stored word. */
+export interface LegV14 {
+  token: Address;
+  reserves: bigint;
+  liabilities: bigint;
+  anchor: Address;
+  minLiquidity: bigint;
+  liquidityIndexWad: bigint;
+  minDispersionPbps: number;
+  curveId: number;
+  minFeePbps: number;
+  vegaBps: number;
+  depositCapCode: number;
+  decimals: number;
+  deadSeedPow10: number;
+  flags: number;
+  rawFlags: number;
+  maxLiabWeightBps: number;
+  oracleBits: number;
+  covBits: number;
+  kneeBits: number;
+}
+
+function decodeV14Leg(w: V14Words, token: Address, info: PoolLayoutInfo): LegV14 {
+  const rawFlags = Number(w.key & 0xffffn);
+  const gates = {
+    swapGated: (info.closedGates & V14_GATE_SWAPS) !== 0,
+    depositGated: (info.closedGates & V14_GATE_DEPOSITS) !== 0,
+  };
+  return {
+    token,
+    reserves: w.book & M128,
+    liabilities: w.book >> 128n,
+    anchor: addressOf(w.c0),
+    minLiquidity: minLiqOf(Number((w.dyn >> 128n) & 0xffffffn)),
+    liquidityIndexWad: w.dyn & U72,
+    minDispersionPbps: Number((w.key >> 67n) & 0xfffffn),
+    curveId: Number((w.c0 >> 160n) & 0xffffn),
+    minFeePbps: Number((w.key >> 35n) & 0xffffn),
+    vegaBps: Number((w.key >> 51n) & 0xffffn),
+    depositCapCode: Number((w.tok >> 232n) & 0xffffn),
+    decimals: Number((w.key >> 16n) & 0x1fn),
+    deadSeedPow10: Number((w.tok >> 248n) & 0xffn),
+    flags: canonicalFlags(rawFlags, 14, gates) ?? rawFlags,
+    rawFlags,
+    maxLiabWeightBps: Number(w.c3 & 0xffffn),
+    oracleBits: Number((w.key >> 27n) & 0xffn),
+    covBits: Number((w.key >> 87n) & 0xffffffffn),
+    kneeBits: Number((w.key >> 119n) & 0xffffn),
+  };
+}
+
+/**
+ * Read one v14 leg by token, decoded to the fields the v12/13 `getAsset` path exposes. The leg is
+ * found by token through `TOKEN_INDEX` (the id never leaves this module). Throws on a non-v14 pool
+ * and on an unlisted token: there is no leg record to read.
+ */
+export async function readLegV14(
+  provider: Eip1193Provider,
+  pool: Address,
+  token: Address,
+): Promise<LegV14> {
+  const info = await readPoolLayout(provider, pool);
+  if (info.layout !== 14)
+    throw new Error(`readLegV14: pool ${pool} is layout ${info.layout}, not v14`);
+  const key = await resolveTokenStorageKey(provider, pool, token);
+  const w = await v14LegWords(provider, pool, key, info);
+  if (!w) throw new Error(`readLegV14: token ${token} is not a listed leg of ${pool}`);
+  return decodeV14Leg(w, key, info);
+}
+
+/**
+ * The base slot of `token`'s `Asset` (its record): v14 the `legBase` found through `TOKEN_INDEX`;
+ * v10 through `legIndex`, falling back to the `unlisted` mapping entry (slot 4) as `assetOf` does;
+ * v5..9 the `assets` mapping entry (slot 4). `Custody` sits at +3 and `ClassHead` at +4 on v10.
+ * `key` = the resolved storage key.
  */
 export async function assetSlot(
   provider: Eip1193Provider,
   pool: Address,
   key: Address,
 ): Promise<bigint> {
-  const layout = layoutOf(await readStorageVersion(provider, pool));
-  if (layout === 10) {
+  const info = await readPoolLayout(provider, pool);
+  if (info.layout === 14) {
+    const id = await v14LegId(provider, pool, key);
+    if (id === null) throw new Error(`v14: token ${key} is not a listed leg of ${pool}`);
+    return v14LegBase(id)!;
+  }
+  if (info.layout === 10) {
     const ix = await readWords(provider, pool, POOL_STORAGE_V10.legIndex, 32);
     return recordSlot(ix, key) ?? mappingBase(key, POOL_STORAGE_V10.unlisted);
   }
   return mappingBase(key, POOL_STORAGE_V5.assets);
 }
 
-/** A leg's `ClassHead` (v10 record +5, v9 `classHead` mapping 16; zero below 9). */
+/** A leg's `ClassHead`: v14 the TOKEN word's `family`/`defaultRow` (`famRow` dropped); v10 record +5;
+ *  v9 `classHead` mapping 16; zero below 9. */
 export async function readClassHead(
   provider: Eip1193Provider,
   pool: Address,
   token: Address,
 ): Promise<{ family: number; row: bigint; famRow: bigint }> {
-  const [layout, key] = await Promise.all([
-    readStorageVersion(provider, pool).then(layoutOf),
+  const [info, key] = await Promise.all([
+    readPoolLayout(provider, pool),
     resolveTokenStorageKey(provider, pool, token),
   ]);
+  if (info.layout === 14) {
+    const w = await v14LegWords(provider, pool, key, info);
+    if (!w) throw new Error(`readClassHead: token ${token} is not a listed leg of ${pool}`);
+    return {
+      family: Number((w.tok >> 160n) & 0xffn),
+      row: (w.tok >> 168n) & 0xffffffffn,
+      famRow: 0n,
+    };
+  }
   const at =
-    layout === 10
+    info.layout === 10
       ? (await assetSlot(provider, pool, key)) + POOL_AREA_V10.RECORD_CLASS_HEAD
       : mappingBase(key, POOL_STORAGE_V5.classHead);
   return decodeClassHead(BigInt(await getStorageAt(provider, pool, at)));
 }
 
-/** A leg's `Custody` word: v10 record +4, v5..9 the `custody` mapping (slot 7). */
+/** A leg's `Custody`: v14 `treasuryShares` from cold C1 and `invested` from DYN; v10 record +4;
+ *  v5..9 the `custody` mapping (slot 7). */
 export async function readCustody(
   provider: Eip1193Provider,
   pool: Address,
   token: Address,
 ): Promise<Custody> {
-  const [layout, key] = await Promise.all([
-    readStorageVersion(provider, pool).then(layoutOf),
+  const [info, key] = await Promise.all([
+    readPoolLayout(provider, pool),
     resolveTokenStorageKey(provider, pool, token),
   ]);
+  if (info.layout === 14) {
+    const w = await v14LegWords(provider, pool, key, info);
+    if (!w) throw new Error(`readCustody: token ${token} is not a listed leg of ${pool}`);
+    return { treasuryShares: w.c1 & M128, invested: w.dyn >> 152n };
+  }
   const at =
-    layout === 10
+    info.layout === 10
       ? (await assetSlot(provider, pool, key)) + POOL_AREA_V10.RECORD_CUSTODY
       : mappingBase(key, POOL_STORAGE_V5.custody);
   return decodeCustody(await getStorageAt(provider, pool, at));
@@ -395,8 +728,24 @@ export async function readCurve(
   pool: Address,
   curveId: number,
 ): Promise<QuarticCurve | null> {
-  const layout = layoutOf(await readStorageVersion(provider, pool));
-  if (layout === 10) {
+  const info = await readPoolLayout(provider, pool);
+  if (info.layout === 14) {
+    // Page-3 curve index (8 words x 8 u32 lanes): `curveId u16 | slot u16 << 16`. Every curve,
+    // hot or cold, is in this table (`MigrateV14Lib._write` sets a lane for each).
+    const ix = await readWords(provider, pool, V14_SLOTS.CURVE_INDEX, 8);
+    for (let j = 0; j < V14_CURVE_INDEX_LANES; j++) {
+      const e = (ix[j >> 3]! >> BigInt(32 * (j & 7))) & 0xffffffffn;
+      if ((e & 0xffffn) !== BigInt(curveId)) continue;
+      const at = e >> 16n;
+      if (at === 0n) return null;
+      const header = bigWord(await getStorageAt(provider, pool, at));
+      const m = Number(header & 0xffn);
+      if (m === 0) return null;
+      return decodeCurve(await readWords(provider, pool, at, 1 + 2 * m));
+    }
+    return null;
+  }
+  if (info.layout === 10) {
     const ix = await readWords(provider, pool, POOL_STORAGE_V10.curveIndex, 8);
     const at = curveSlot(ix, curveId);
     return at === null
@@ -447,37 +796,62 @@ export function decodeCurve(words: bigint[]): QuarticCurve | null {
   return { m, boundaries, dispRef, flags, segs };
 }
 
-/** A leg's oracle config, off its `Asset` slot-2 word through the layout's struct packing. */
+/** A leg's oracle config. v14: `oracleBits` in the KEY word, the depeg code in `flags` 9..12;
+ *  v5..12: off the `Asset` slot-2 word through the layout's struct packing. */
 export async function readOracleConfig(
   provider: Eip1193Provider,
   pool: Address,
   token: Address,
 ): Promise<OracleConfig> {
-  const [layout, key] = await Promise.all([
-    readStorageVersion(provider, pool).then(layoutOf),
+  const [info, key] = await Promise.all([
+    readPoolLayout(provider, pool),
     resolveTokenStorageKey(provider, pool, token),
   ]);
+  if (info.layout === 14) {
+    const w = await v14LegWords(provider, pool, key, info);
+    if (!w) throw new Error(`readOracleConfig: token ${token} is not a listed leg of ${pool}`);
+    const b = Number((w.key >> 27n) & 0xffn);
+    return { lane: b & 63, mode: b & 64 ? 1 : 0, quoteUnit: b & 128 ? 1 : 0 };
+  }
   const leg = decodeLegOracle(
     await getStorageAt(provider, pool, (await assetSlot(provider, pool, key)) + 2n),
-    layout,
+    info.layout,
   );
   return { lane: leg.lane, mode: leg.internal ? 1 : 0, quoteUnit: leg.uoa ? 1 : 0 };
 }
 
-/** A v2 leg's coverage law off its record: `covBits` (slot 2) and `kneeBits` (slot 3), decoded to
- *  bps as `getRiskConfig` reports them. The knee is read only while `flags` carries `KNEE_BIT`
- *  (`PoolConstantsLib`, bit 1); otherwise it reads as none. Throws on a v1 pool: its κ is the
- *  `kappaCovBps` struct field and it has no law terms. */
+/** A leg's coverage law: v14 `covBits`/`kneeBits` in the KEY word, the knee gated on v14 `KNEE_BIT`
+ *  (bit 8); v12 `covBits` (slot 2) and `kneeBits` (slot 3), gated on the v12 `KNEE_BIT` (bit 1).
+ *  `flags` is the canonical (v12-numbered) word. Throws on a v1 pool: its κ is the `kappaCovBps`
+ *  struct field and it has no law terms. */
 export async function readLegCov(
   provider: Eip1193Provider,
   pool: Address,
   token: Address,
 ): Promise<CovTerms & KneeTerms & { flags: number }> {
-  const [layout, key] = await Promise.all([
-    readStorageVersion(provider, pool).then(layoutOf),
+  const [info, key] = await Promise.all([
+    readPoolLayout(provider, pool),
     resolveTokenStorageKey(provider, pool, token),
   ]);
-  if (layout !== 10) throw new Error(`readLegCov: layout ${layout} has no covBits`);
+  if (info.layout === 14) {
+    const w = await v14LegWords(provider, pool, key, info);
+    if (!w) throw new Error(`readLegCov: token ${token} is not a listed leg of ${pool}`);
+    const rawFlags = Number(w.key & 0xffffn);
+    const gates = {
+      swapGated: (info.closedGates & V14_GATE_SWAPS) !== 0,
+      depositGated: (info.closedGates & V14_GATE_DEPOSITS) !== 0,
+    };
+    const knee =
+      rawFlags & V14_FLAGS.KNEE_BIT
+        ? decodeKneeBits(Number((w.key >> 119n) & 0xffffn))
+        : decodeKneeBits(0);
+    return {
+      ...decodeCovBits(Number((w.key >> 87n) & 0xffffffffn)),
+      ...knee,
+      flags: canonicalFlags(rawFlags, 14, gates) ?? rawFlags,
+    };
+  }
+  if (info.layout !== 10) throw new Error(`readLegCov: layout ${info.layout} has no covBits`);
   const base = await assetSlot(provider, pool, key);
   const f = POOL_STRUCTS.Asset;
   const [slot2, slot3] = await Promise.all([
@@ -529,10 +903,15 @@ export async function readSolvencyState(
   provider: Eip1193Provider,
   pool: Address,
 ): Promise<{ lastGoodCWad: bigint }> {
-  const layout = layoutOf(await readStorageVersion(provider, pool));
-  const table = layout === 5 ? POOL_STORAGE_V5 : POOL_STORAGE_V10;
+  const info = await readPoolLayout(provider, pool);
+  if (info.layout === 14) {
+    // v14 merged lastGoodC into the POOL word (slot 5) at bit 168, u40 in 1e-9 WAD.
+    const w = bigWord(await getStorageAt(provider, pool, V14_SLOTS.POOL_HOT));
+    return { lastGoodCWad: ((w >> 168n) & ((1n << 40n) - 1n)) * 10n ** 9n };
+  }
+  const table = info.layout === 5 ? POOL_STORAGE_V5 : POOL_STORAGE_V10;
   const slot0 = BigInt(await getStorageAt(provider, pool, table.lastGoodCWad9));
-  const shift = layout === 5 ? 216n : 192n;
+  const shift = info.layout === 5 ? 216n : 192n;
   return { lastGoodCWad: ((slot0 >> shift) & ((1n << 40n) - 1n)) * 10n ** 9n };
 }
 
@@ -678,8 +1057,7 @@ export function decodeStoreWord(
   return out;
 }
 
-/** ERC-1967 impl slot: a pool proxy's live impl, which carries the mark store. */
-const IMPL_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbcn;
+/** ERC-1967 impl slot (defined with the layout detection above). */
 
 /** `MarkP8Lib.CONF_LO`/`CONF_HI` unpacked: bps of P8 conf codes 32..60. */
 export const P8_CONF_TABLE = [
@@ -717,6 +1095,17 @@ export function p8Conf(code: number): number {
   return code < 32 ? code : code < 61 ? P8_CONF_TABLE[code - 32]! : 0xffff;
 }
 
+/** `MarkP8Lib.CONF_FINE`: fine codes 11..31 in tenths of a bp (9 bits each); ≤10 are bps. */
+const P8_CONF_FINE = 0x1328237578a0441d0c454238f0662c1288036170a0441c0cn;
+/** A fine lane's conf code → bps: codes ≤10 exact, 11..31 tenths, 32..61 the plain table. */
+export function p8ConfFine(code: number): number {
+  return code <= 10
+    ? code
+    : code < 32
+      ? Number((P8_CONF_FINE >> BigInt(9 * (code - 11))) & 0x1ffn)
+      : p8Conf(code);
+}
+
 /** P8 σ8 → pbps, never below the class floor (0 reads it exactly). */
 export function p8Sigma(s8: number, floor: number): number {
   return s8 === 0 ? floor : Math.max(floor, (16 | (s8 & 15)) * 2 ** ((s8 >> 4) + 2));
@@ -737,7 +1126,8 @@ export function p8TierSlot(tier: 1 | 2, lane: number, wire: 2 | 3 = 3): bigint {
  *  core `p8::store_word`. Lane at 56j: mant u24 | e6 24 | age u12 30 | σ8 42 | st u6 50 (62 halted,
  *  63 dark); clock u32 at 224. Wire 3 (1bfe04ed): ONE tier word, `rw` ignored; clock and age
  *  count 250 ms ticks mod 2^32, so the decode needs `nowSecs` (the chain's `block.timestamp`).
- *  Wire 2 (v1 fleet): P and R tier words, both clocks in seconds, `nowSecs` unused. */
+ *  Wire 2 (v1 fleet): P and R tier words, both clocks in seconds, `nowSecs` unused. `fine` selects
+ *  the v14 fine-lane conf table (`CONF_FINE`, tenths of a bp) for stored codes < 32. */
 export function p8StoreWord(
   pw: Hex,
   rw: Hex | null,
@@ -745,6 +1135,7 @@ export function p8StoreWord(
   c: P8Classes,
   nowSecs: number,
   wire: 2 | 3 = 3,
+  fine = false,
 ): Hex {
   const sh = BigInt(56 * (lane & 3));
   const P = BigInt(pw);
@@ -763,7 +1154,8 @@ export function p8StoreWord(
       wire === 2 ? ((tw >> 224n) - ((v >> 30n) & 0xfffn)) & 0xffffffffn : o > 0n ? o >> 2n : 0n;
     const live = st < 62n && (v & M30) !== 0n;
     const f = ((v & 0xffffffn) | ((v & 0x3f000000n) << 1n)) + 0x21000000n;
-    return (obs << 32n) | (live ? f | (BigInt(p8Conf(Number(st))) << cs) : 0n);
+    const conf = fine ? p8ConfFine(Number(st)) : p8Conf(Number(st));
+    return (obs << 32n) | (live ? f | (BigInt(conf) << cs) : 0n);
   };
   let w =
     tier(p, P, 91n) |
@@ -801,23 +1193,48 @@ async function readP8Classes(
   return c;
 }
 
-/** A leg's feed(s) as its pool prices them, off the impl's P8 store. The wire follows the storage
- *  version (`wireOf`), so an unsupported version throws before any slot is read. Wire 3 reads the
- *  one lane word (core `replica` reads it the same way); wire 2 reads both tier words. */
+/** A leg's feed(s) as its pool prices them. v14 reads the mark store IN the pool (MARKS 22..37,
+ *  LANE_CLS 16, CLS_A/B 38/39); 5..12 read the impl's P8 store, the wire following the storage
+ *  version (`wireOf`). Wire 3 reads the one lane word; wire 2 reads both tier words. */
 export async function readMarks(
   provider: Eip1193Provider,
   pool: Address,
   token: Address,
   nowSecs = Math.floor(Date.now() / 1000),
 ): Promise<{ primary: MarkWord; ref: MarkWord | null }> {
-  const storageVersion = await readStorageVersion(provider, pool);
-  const wire = wireOf(storageVersion);
+  const info = await readPoolLayout(provider, pool);
   const key = await resolveTokenStorageKey(provider, pool, token);
+  if (info.layout === 14) {
+    const w = await v14LegWords(provider, pool, key, info);
+    if (!w) throw new Error(`readMarks: token ${token} is not a listed leg of ${pool}`);
+    const b = Number((w.key >> 27n) & 0xffn);
+    const lane = b & 63;
+    const rawFlags = Number(w.key & 0xffffn);
+    const leg = {
+      internal: (b & 64) !== 0,
+      uoa: (b & 128) !== 0,
+      refBandBps: ((rawFlags >> 9) & 0xf) * DEPEG_STEP_BPS,
+    };
+    const [marksWord, laneCls, clsA, clsB] = await Promise.all([
+      getStorageAt(provider, pool, V14_SLOTS.MARKS + BigInt(lane >> 2)),
+      getStorageAt(provider, pool, V14_SLOTS.LANE_CLS),
+      getStorageAt(provider, pool, V14_SLOTS.CLS_A),
+      getStorageAt(provider, pool, V14_SLOTS.CLS_B),
+    ]);
+    const cls: P8Classes = {
+      laneCls: bigWord(laneCls),
+      clsA: bigWord(clsA),
+      clsB: bigWord(clsB),
+    };
+    const fine = ((cls.laneCls >> BigInt(192 + lane)) & 1n) !== 0n;
+    return decodeStoreWord(p8StoreWord(marksWord, null, lane, cls, nowSecs, 3, fine), leg, 3);
+  }
+  const wire = wireOf(info.storageVersion);
   const [slot2, implWord] = await Promise.all([
     assetSlot(provider, pool, key).then((a) => getStorageAt(provider, pool, a + 2n)),
     getStorageAt(provider, pool, IMPL_SLOT),
   ]);
-  const leg = decodeLegOracle(slot2, layoutOf(storageVersion));
+  const leg = decodeLegOracle(slot2, info.layout);
   const impl = addressAt(implWord, 0);
   const cls = await readP8Classes(provider, impl, wire);
   const [pw, rw] = await Promise.all([

@@ -17,7 +17,14 @@ import {
   SWAP_GATED_BIT,
   TOKEN_EXOTIC_BIT,
 } from '../abis/solidity.generated.js';
-import { CLASS_ROWS_BIT, KNEE_BIT } from './storage.js';
+
+/** `PoolConstantsLib.CLASS_ROWS_BIT` (v12 bit 7 = v13 bit 7): the leg has a peg family or a risk
+ *  row (store-owned flag). Defined here (not storage.ts) so storage can import the fold without a
+ *  cycle. */
+export const CLASS_ROWS_BIT = 1 << 7;
+/** `PoolConstantsLib.KNEE_BIT`: the leg carries a knee (`Asset.kneeBits`, κ₂ > 0); v12 bit 1,
+ *  v13/v14 bit 8. `readLegCov` picks the bit by layout. */
+export const KNEE_BIT = 1 << 1;
 
 /** The pool-wide gates of a v14 pool (`swapGated()` / `depositGated()`). A v14 leg word carries no
  *  gate of its own: the gate is what these reads say. */

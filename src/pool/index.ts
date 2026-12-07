@@ -18,6 +18,9 @@ import { send } from '../eth/send';
 import { type Address, type Eip1193Provider, type Hex, NATIVE_TOKEN } from '../eth/types';
 import { MAX_CLOCK_SKEW_S } from '../utils/constants';
 import { toAsset } from './asset.js';
+import { canonicalFlags } from './flags.js';
+import { V14_GATE_DEPOSITS, V14_GATE_SWAPS } from './layout.v14.generated.js';
+import { readPoolLayout } from './storage.js';
 
 // ─────────────────────────────────────────────────────────────
 // Pool ABI (View Functions Only)
@@ -92,15 +95,21 @@ export interface PoolAsset {
   symbol: string;
   name: string;
   decimals: number;
+  /** Risk flags in the SDK's canonical v12 numbering (`canonicalFlags`; v14 folded with gates). */
+  flags: number;
   reserves: bigint;
   liabilities: bigint;
   coverage: bigint;
+  /** `Pool.storageVersion()` detected from the chain. Same for every asset of the pool. */
+  poolVersion: number;
 }
 
 export interface PoolData {
   address: Address;
   name: string;
   assets: PoolAsset[];
+  /** `Pool.storageVersion()` detected from the chain (5..9, 12, 14). Same for every asset. */
+  poolVersion: number;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -185,7 +194,22 @@ export {
   readLegLpValues,
   shareIndexWad,
 } from './lpValue.js';
-export type { Custody, HookSlot, OracleConfig, RiskConfig } from './storage.js';
+export type {
+  Custody,
+  HookSlot,
+  LegV14,
+  OracleConfig,
+  PoolLayout,
+  PoolLayoutInfo,
+  RiskConfig,
+} from './storage.js';
+export {
+  UnsupportedPoolLayout,
+  readPoolGates,
+  readPoolLayout,
+  readPoolVersion,
+  readLegV14,
+} from './storage.js';
 export type { CovTerms, KneeTerms } from './cov.js';
 export { decodeCovBits, decodeKneeBits, kappaBps } from './cov.js';
 export type { PoolGates } from './flags.js';
@@ -306,16 +330,31 @@ export async function getPoolData(
     ]),
   );
 
+  // Detect the layout from the chain once per pool. On v14 the ABI's flags are the v13 numbering
+  // and the per-leg gates are gone, so fold them to the v12 numbering every consumer reads, with
+  // the pool-wide gates applied.
+  const info = await readPoolLayout(provider, poolAddress);
+  const gates =
+    info.layout === 14
+      ? {
+          swapGated: (info.closedGates & V14_GATE_SWAPS) !== 0,
+          depositGated: (info.closedGates & V14_GATE_DEPOSITS) !== 0,
+        }
+      : undefined;
+
   const assets: PoolAsset[] = tokens.map((token, i) => {
     const asset = toAsset(res[i * 2]);
+    const flags = canonicalFlags(asset.flags, info.storageVersion, gates) ?? asset.flags;
     return {
       token: token.address,
       symbol: token.symbol,
       name: token.name,
       decimals: asset.decimals,
+      flags,
       reserves: asset.reserves,
       liabilities: asset.liabilities,
       coverage: res[i * 2 + 1] as bigint,
+      poolVersion: info.storageVersion,
     };
   });
 
@@ -323,6 +362,7 @@ export async function getPoolData(
     address: poolAddress,
     name: poolName,
     assets,
+    poolVersion: info.storageVersion,
   };
 }
 

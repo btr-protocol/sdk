@@ -350,7 +350,7 @@ describe('versioned readers', () => {
     );
   });
 
-  test('storageVersion is re-read after 30s, so an impl upgrade at the same address is seen', async () => {
+  test('storageVersion is re-read after 10s, so an impl upgrade at the same address is seen', async () => {
     const pool = `0x${'77'.repeat(20)}` as const;
     let version = 5;
     let calls = 0;
@@ -368,10 +368,10 @@ describe('versioned readers', () => {
       await readSolvencyState(provider, pool);
       expect(calls).toBe(1);
       version = 12;
-      clock.mockReturnValue(now + 29_000);
+      clock.mockReturnValue(now + 9_000);
       await readSolvencyState(provider, pool);
       expect(calls).toBe(1);
-      clock.mockReturnValue(now + 30_000);
+      clock.mockReturnValue(now + 10_000);
       await readSolvencyState(provider, pool);
       expect(calls).toBe(2);
     } finally {
