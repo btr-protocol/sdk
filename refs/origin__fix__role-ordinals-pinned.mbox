@@ -1,0 +1,25 @@
+From ccdc950c52acb0e7a15f5c645cd2be7acb009cd3 Mon Sep 17 00:00:00 2001
+From: Paul de Renty <paul@nxrates.com>
+Date: Fri, 4 Dec 2026 01:02:03 +0700
+Subject: [PATCH] fix(ci): pin shared to ccebe7e9 for Role mirror
+
+---
+ .github/workflows/test.yml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/.github/workflows/test.yml b/.github/workflows/test.yml
+index 69176fb76..5cc6a05c9 100644
+--- a/.github/workflows/test.yml
++++ b/.github/workflows/test.yml
+@@ -48,7 +48,7 @@ jobs:
+           }
+           sib back abis 22e7ac1a6527ebbe3191c0d5a2ed9196f2e1ed60
+           sib dex-evm src abi deployments 3cf36fae81945f59ccd46aba2360432b6a04f5f9
+-          sib shared evm/src 1f2d4fc4b75658543ea33dc8abb571245a7cab11
++          sib shared evm/src ccebe7e9ee623a29ecaf119b90fe41a18b112b01
+       - run: bun install --frozen-lockfile
+       - run: bun run typecheck
+       - run: bun test
+-- 
+2.50.1 (Apple Git-155)
+

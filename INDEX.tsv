@@ -1,0 +1,9 @@
+ref	tip	base	subjects
+local__fix/pool-state-null-legs	dd6aaa9d808460a794db1df21977cc36bb4373da	23fc0b269567	fix(sdk): stale null lpToken parses as unread | docs(sdk): note absent leg fields on unread legs | fix(sdk)!: discriminate unread pool legs
+local__pr18	7fd69928d34e803b9b240057c1d6d42a8aea43e4	a9ed22a0f7cd	feat(pool-state): carry readAtMs
+origin__feat/perm-lean-1119	3aef499ca2963f623dd65ee768e7c4bdf03646fb	e2807bcb1cfc	feat(pool)!: pool-wide gates, flags layout v13
+origin__fix/ci-dex-evm-pin	7d57d46f657347afc007f59db20aaf9b41b31745	a9ed22a0f7cd	fix(ci): pin dex-evm to the #115 record
+origin__fix/lp-exit-floor-1113	efcf6c04bc1007faf2db6505830412a58c60a552	34b5874c8524	fix(lp): floor exit face and mu in raw units | fix(lp): fail closed on unknown exit tolls | feat(lp): model claim exits and C tolls
+origin__fix/pool-state-null-legs	8b2442c7465f4a8bd23c6a753a11c08a8506a112	a9ed22a0f7cd	docs(sdk): note absent leg fields on unread legs | fix(sdk)!: discriminate unread pool legs | fix(sdk): tolerate no-leg pools and null lpToken
+origin__fix/pool-state-null-legs-r2	dd6aaa9d808460a794db1df21977cc36bb4373da	23fc0b269567	fix(sdk): stale null lpToken parses as unread | docs(sdk): note absent leg fields on unread legs | fix(sdk)!: discriminate unread pool legs
+origin__fix/role-ordinals-pinned	ccdc950c52acb0e7a15f5c645cd2be7acb009cd3	a9ed22a0f7cd	fix(ci): pin shared to ccebe7e9 for Role mirror

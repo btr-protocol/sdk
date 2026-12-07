@@ -1,0 +1,53 @@
+From 7fd69928d34e803b9b240057c1d6d42a8aea43e4 Mon Sep 17 00:00:00 2001
+From: Paul de Renty <paul@nxrates.com>
+Date: Fri, 4 Dec 2026 00:55:47 +0700
+Subject: [PATCH] feat(pool-state): carry readAtMs
+
+The back serves an unfloored per-leg read time next to the minute-floored ageMs; pass it through so callers can gate on the real age.
+---
+ src/poolState.test.ts | 7 +++++++
+ src/poolState.ts      | 3 +++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/src/poolState.test.ts b/src/poolState.test.ts
+index 64c68e651..10db20b26 100644
+--- a/src/poolState.test.ts
++++ b/src/poolState.test.ts
+@@ -63,6 +63,13 @@ describe("parsePoolState", () => {
+     expect(s.pools[0].solvency?.cWad).toBe(997472456410008521n);
+     expect(s.pools[0].address).toBe("0xbbbbbbbd7060b1ced79c381ead40d73fcb9ae0c6");
+   });
++  test("an unfloored readAtMs is carried; an absent one stays undefined", () => {
++    const s = parsePoolState(
++      body([pool({ legs: [leg({ readAtMs: 1_700_000_000_123 }), leg({ token: "0x" + "1".repeat(40) })] })]),
++    );
++    expect(s.pools[0].legs[0].readAtMs).toBe(1_700_000_000_123);
++    expect(s.pools[0].legs[1].readAtMs).toBeUndefined();
++  });
+   test("null feeParams/solvency stay null, never 0", () => {
+     const p = parsePoolState(body([pool({ feeParams: null, solvency: null })])).pools[0];
+     expect(p.feeParams).toBeNull();
+diff --git a/src/poolState.ts b/src/poolState.ts
+index 89f92c1a9..bd1dcc8bd 100644
+--- a/src/poolState.ts
++++ b/src/poolState.ts
+@@ -30,6 +30,8 @@ export interface PoolLegState {
+   snapshotBlock: number;
+   stale: boolean;
+   ageMs: number;
++  /** Unfloored read time (ms epoch) when the back serves it; `ageMs` is minute-floored. */
++  readAtMs?: number;
+   decimals: number;
+   flags: number;
+   reserves: bigint;
+@@ -88,6 +90,7 @@ function parseLeg(l: W): PoolLegState {
+     snapshotBlock: int(l.snapshotBlock, "snapshotBlock"),
+     stale: l.stale !== false,
+     ageMs: int(l.ageMs, "ageMs"),
++    readAtMs: typeof l.readAtMs === "number" ? int(l.readAtMs, "readAtMs") : undefined,
+     decimals: int(l.decimals, "decimals"),
+     flags: int(l.flags, "flags"),
+     reserves: big(l.reserves, "reserves"),
+-- 
+2.50.1 (Apple Git-155)
+
