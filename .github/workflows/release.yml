@@ -1,11 +1,14 @@
-# Release: a `vX.Y.Z` tag publishes npm AND JSR in one job. A skipped or failed side fails the
-# release; the job then checks both registries serve the exact version before it reports success.
-# The MCP registry is NOT automated here (RELEASING.md step 8, manual until verified in CI).
+# Release: a `vX.Y.Z` tag (pushed by an owner admin, see RELEASING.md) publishes npm and JSR, then
+# creates the GitHub release. Jobs: verify (tag == versions == CHANGELOG) -> gate (test.yml) ->
+# build (repo code runs: fetch-abis, pack the tree; no id-token) -> publish (NO repo code runs:
+# npm --ignore-scripts and jsr, both via OIDC) -> check (both registries serve the version) ->
+# github-release. Auth is OIDC only: npm trusted publishing (npm >= 11.5.1) and JSR GitHub OIDC.
+# No NPM_TOKEN exists in this file. The MCP registry is a manual step after npm serves the version.
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*.*.*']
 
 permissions:
   contents: read
@@ -16,7 +19,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Tag matches every version field
+    name: Tag matches versions and CHANGELOG
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}
@@ -24,101 +27,109 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - id: check
-        name: Versions, changelog heading and export map agree
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag '$TAG' is not vX.Y.Z"; exit 1; }
-          v=${TAG#v}
-          fail() { echo "$1"; exit 1; }
-          [ "$(jq -r .version package.json)" = "$v" ] || fail "package.json version != $v"
-          [ "$(jq -r .version jsr.json)" = "$v" ] || fail "jsr.json version != $v"
-          [ "$(jq -r .version server.json)" = "$v" ] || fail "server.json version != $v"
-          [ "$(jq -r '.packages[0].version' server.json)" = "$v" ] || fail "server.json packages[0] != $v"
-          grep -Eq "^## ${v//./\\.} - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md \
-            || fail "CHANGELOG.md has no dated '## $v - YYYY-MM-DD' heading"
-          # Export map: package.json (conditional objects) and jsr.json (strings) must name the same files.
-          pkg=$(jq -c '.exports | to_entries | map([.key, (.value | if type=="object" then .default else . end)]) | sort' package.json)
-          jsr=$(jq -c '.exports | to_entries | map([.key, .value]) | sort' jsr.json)
-          [ "$pkg" = "$jsr" ] || fail "package.json and jsr.json export maps differ"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+          bun scripts/check-release.ts "$GITHUB_REF_NAME"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-  test:
-    name: Gate (typecheck, lint, tests)
+  gate:
+    name: Gate (test.yml)
     needs: verify
     uses: ./.github/workflows/test.yml
     secrets: inherit
 
-  publish:
-    name: Publish npm and JSR
-    needs: [verify, test]
+  build:
+    name: Build the publishable tree
+    needs: [verify, gate]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write # npm --provenance and JSR OIDC
     env:
       BTR_DEX_EVM_V13: ../dex-evm-v13
-      VERSION: ${{ needs.verify.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      # Same pinned siblings as test.yml: prepublishOnly and fetch-abis need them.
       - name: Sibling checkouts (pinned, credential not persisted)
-        env:
-          CI_SIBLING_TOKEN: ${{ secrets.CI_SIBLING_TOKEN }}
-        run: |
-          set -euo pipefail
-          AUTH=$(printf 'x-access-token:%s' "$CI_SIBLING_TOKEN" | base64 -w0)
-          echo "::add-mask::$AUTH"
-          g() { git -c "http.extraheader=AUTHORIZATION: basic $AUTH" "$@"; }
-          sib() {
-            local n=$1 sha=${!#}; local paths=("${@:2:$#-2}")
-            g clone -q --filter=blob:none --no-checkout "https://github.com/btr-protocol/$n" "../$n"
-            git -C "../$n" sparse-checkout set "${paths[@]}"
-            g -C "../$n" checkout -q "$sha"
-          }
-          sib back abis 22e7ac1a6527ebbe3191c0d5a2ed9196f2e1ed60
-          sib dex-evm src abi tools deployments test/proto 3b8328252e060420db439e3420d16b76008b9176
-          sib shared evm/src ccebe7e9ee623a29ecaf119b90fe41a18b112b01
-          g clone -q --filter=blob:none --no-checkout "https://github.com/btr-protocol/dex-evm" ../dex-evm-v13
-          git -C ../dex-evm-v13 sparse-checkout set src tools
-          g -C ../dex-evm-v13 checkout -q e3472d0fb706c5ad28d0f0a3cca7649e47d0ae4a
+        uses: ./.github/actions/siblings
+        with:
+          token: ${{ secrets.CI_SIBLING_TOKEN }}
       - run: bun install --frozen-lockfile
+      # Generated, gitignored Pool.ts/Admin.ts (and the rest of fetch-abis output) must ship in the package.
       - run: bun run fetch-abis
+      # The publish job unpacks this tree over a clean checkout of the same commit.
+      - name: Pack the tree
+        run: tar --exclude=node_modules --exclude=.git -czf "$RUNNER_TEMP/publish-tree.tgz" .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: publish-tree
+          path: ${{ runner.temp }}/publish-tree.tgz
+          retention-days: 1
+          if-no-files-found: error
 
-      # npm: `prepublishOnly` re-runs the gate on the packed tree. The token lives in a temp npmrc
-      # that reads NODE_AUTH_TOKEN by name; the value is never printed.
-      - name: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+  publish:
+    name: Publish npm and JSR (no repo code runs)
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and JSR GitHub OIDC; only this job has it
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: publish-tree
+          path: ${{ runner.temp }}/tree
+      # Unpacks data only: no script, no install. Generated files come from the build job's tarball.
+      - name: Unpack the built tree over the checkout
+        run: tar -xzf "$RUNNER_TEMP/tree/publish-tree.tgz" -C "$GITHUB_WORKSPACE"
+      # --ignore-scripts: no prepack/prepublishOnly. The gate job ran the same checks on this commit.
+      - name: npm publish (trusted publishing, no token; skipped if already live)
         run: |
           set -euo pipefail
-          printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$RUNNER_TEMP/npmrc"
-          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm publish --access public --provenance
+          if [ "$(npm view "@btr-protocol/sdk@$VERSION" version 2>/dev/null || true)" = "$VERSION" ]; then
+            echo "npm $VERSION already live"; exit 0
+          fi
+          npx -y npm@11.5.1 publish --provenance --access public --ignore-scripts
+      - name: JSR publish (GitHub OIDC, no token; skipped if already live)
+        run: |
+          set -euo pipefail
+          if curl -fsS https://jsr.io/@btr-protocol/sdk/meta.json | jq -e --arg v "$VERSION" '.versions[$v]' >/dev/null; then
+            echo "jsr $VERSION already live"; exit 0
+          fi
+          npx -y jsr publish --allow-slow-types
 
-      # JSR: keyless, GitHub OIDC (the package is linked to btr-protocol/sdk on jsr.io).
-      - name: JSR publish
-        run: bunx jsr publish --allow-slow-types
-
-      - name: Both registries serve the exact version
+  check:
+    name: npm and JSR serve the version
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - name: Poll both registries (5 minutes max)
         run: |
           set -euo pipefail
           ok() {
-            [ "$(npm view "@btr-protocol/sdk@$VERSION" version 2>/dev/null)" = "$VERSION" ] || return 1
-            curl -fsS https://jsr.io/@btr-protocol/sdk/meta.json \
-              | jq -e --arg v "$VERSION" '.versions[$v]' >/dev/null
+            [ "$(npm view "@btr-protocol/sdk@$VERSION" version 2>/dev/null || true)" = "$VERSION" ] || return 1
+            curl -fsS https://jsr.io/@btr-protocol/sdk/meta.json | jq -e --arg v "$VERSION" '.versions[$v]' >/dev/null
           }
           for _ in $(seq 1 20); do ok && { echo "npm and JSR serve $VERSION"; exit 0; }; sleep 15; done
           echo "npm or JSR does not serve $VERSION"; exit 1
 
   github-release:
-    name: GitHub release notes
-    needs: [verify, publish]
+    name: GitHub release (notes from CHANGELOG)
+    needs: [verify, check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
