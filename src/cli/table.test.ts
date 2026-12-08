@@ -138,6 +138,9 @@ const Z = '0x0000000000000000000000000000000000000000';
 const PREVIEW = { deposit: 1000n, withdraw: 2000n, debt: 3000n };
 const word = (v: bigint) => `0x${v.toString(16).padStart(64, '0')}`;
 const replies: Record<string, string> = {
+  // `storageVersion()` (0x403ebd03): a v12 pool. Unmocked, the ABI-encoded asset read back as a
+  // version and layout detection refused it (Number(bigint) overflowed to Infinity).
+  '0x403ebd03': word(12n),
   [sel('deposit', [Z, 0n])]: word(PREVIEW.deposit) + word(0n).slice(2) + word(0n).slice(2),
   [sel('previewWithdraw', [Z, 0n])]: word(PREVIEW.withdraw) + word(0n).slice(2),
   [sel('swapLiability', [Z, Z, 0n, 0n, 0n])]: word(PREVIEW.debt),
