@@ -22,9 +22,10 @@ const LIVE_TIMEOUT_MS = 60_000;
 
 const d = LIVE ? describe : describe.skip;
 
-// The 143 venue names the core pool as `stable`. Offline: a stale generated file fails here, not only live.
+// The 143 venue names the core pool (its `btr-core` pools entry). Offline: a stale generated file fails here.
 test('the 143 venue record names the core pool', () => {
-  expect(DEPLOYED_VENUES[MONAD]?.contracts.stable?.toLowerCase()).toBe(POOL.toLowerCase());
+  const core = DEPLOYED_VENUES[MONAD]?.pools.find((p) => p.tag === 'btr-core');
+  expect(core?.address.toLowerCase()).toBe(POOL.toLowerCase());
 });
 
 d('live Monad core pool (v14)', () => {
