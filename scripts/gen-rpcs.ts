@@ -61,10 +61,7 @@ export function rpcsFromChains(
   top = TOP,
 ): Record<number, string[]> {
   const out: Record<number, string[]> = {};
-  const lists: Record<string, Row[]> = { ...file.rpc };
-  for (const [id, extra] of Object.entries(INCLUDED_ROWS))
-    lists[id] = [...(lists[id] ?? []), ...extra];
-  for (const [id, rows] of Object.entries(lists).sort(([a], [b]) => Number(a) - Number(b))) {
+  for (const [id, rows] of Object.entries(file.rpc).sort(([a], [b]) => Number(a) - Number(b))) {
     const rank = (r: Row) => {
       const url = norm(typeof r === 'string' ? r : r.url);
       const wide = typeof r === 'string' || !r.batch_max || r.batch_max >= MIN_BATCH;
@@ -109,6 +106,13 @@ export function rpcsFromChains(
   }
   return out;
 }
+
+/** The pinned list plus `INCLUDED_ROWS`. Applied by the generator only, so the rpc tests keep their fixtures. */
+export const withIncludedRows = (file: { rpc: Record<string, Row[]> }) => {
+  const rpc: Record<string, Row[]> = { ...file.rpc };
+  for (const [id, extra] of Object.entries(INCLUDED_ROWS)) rpc[id] = [...(rpc[id] ?? []), ...extra];
+  return { ...file, rpc };
+};
 
 /** Served chains whose quorum endpoints share an eTLD+1 operator: one DNS/operator compromise would pass unanimity.
  *  Empty = ok. Fails the generator run and `test/refresh-rpcs.test.ts`. */
@@ -188,7 +192,7 @@ if (import.meta.main) {
   if (!existsSync(src)) console.log(`gen-rpcs: ${src} absent: keeping the committed list`);
   else {
     const out = join(root, 'src', 'eth', 'rpcs.generated.ts');
-    const file = JSON.parse(readFileSync(src, 'utf8'));
+    const file = withIncludedRows(JSON.parse(readFileSync(src, 'utf8')));
     const rpcs = rpcsFromChains(file);
     const quorum = rpcsFromChains(file, QUORUM_TOP);
     // Every chain in the list is checked, served or not: a short one is named in the output.
