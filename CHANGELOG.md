@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 - Unreleased
+## 0.9.0 - 2026-12-08
 
 The SDK is the single gateway for every BTR API read, chain read and write (front, CLI, MCP).
 

@@ -1,0 +1,134 @@
+# Release: pushing a vX.Y.Z tag publishes @btr-protocol/sdk to npm AND JSR AND the MCP registry, then
+# creates the GitHub release. Every publish job needs `verify` (tag == versions == CHANGELOG) and `ci`
+# (the full test.yml gate on the tagged commit), and the release job needs all three publish jobs,
+# so a skipped or failed side stops the release instead of leaving one registry behind.
+# Auth is OIDC only (no token): npm trusted publishing, JSR GitHub OIDC, MCP registry github-oidc.
+# Re-running a failed run is safe: each publish step is a no-op when that version is already live.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Gate (test.yml)
+    uses: ./.github/workflows/test.yml
+    secrets: inherit
+
+  verify:
+    name: Tag matches versions and CHANGELOG
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - run: bun scripts/check-release.ts "$GITHUB_REF_NAME"
+
+  publish-npm:
+    name: Publish npm
+    needs: [ci, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # npm trusted publishing (OIDC)
+    env:
+      BTR_DEX_EVM_V13: ../dex-evm-v13
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - name: Sibling checkouts (pinned, credential not persisted)
+        uses: ./.github/actions/siblings
+        with:
+          token: ${{ secrets.CI_SIBLING_TOKEN }}
+      - run: bun install --frozen-lockfile
+      # Generated, gitignored Pool.ts/Admin.ts must exist in the tarball (package exports ./abis).
+      # --ignore-scripts skips prepublishOnly, which only repeats the ci gate on this same commit.
+      - name: Publish (skipped if this version is already live)
+        run: |
+          set -euo pipefail
+          bun run fetch-abis
+          V=$(node -p "require('./package.json').version")
+          if [ "$(npm view "@btr-protocol/sdk@$V" version 2>/dev/null || true)" = "$V" ]; then
+            echo "npm $V already live"; exit 0
+          fi
+          npx -y npm@11.5.1 publish --provenance --access public --ignore-scripts
+          test "$(npm view "@btr-protocol/sdk@$V" version)" = "$V"
+
+  publish-jsr:
+    name: Publish JSR
+    needs: [ci, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # JSR GitHub OIDC
+    env:
+      BTR_DEX_EVM_V13: ../dex-evm-v13
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - name: Sibling checkouts (pinned, credential not persisted)
+        uses: ./.github/actions/siblings
+        with:
+          token: ${{ secrets.CI_SIBLING_TOKEN }}
+      - run: bun install --frozen-lockfile
+      - name: Publish (skipped if this version is already live)
+        run: |
+          set -euo pipefail
+          bun run fetch-abis
+          V=$(node -p "require('./jsr.json').version")
+          jsr_has() { curl -fsS https://jsr.io/@btr-protocol/sdk/meta.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.exit(JSON.parse(s).versions?.[process.argv[1]]?0:1))' "$1"; }
+          if jsr_has "$V"; then echo "jsr $V already live"; exit 0; fi
+          bunx jsr publish --allow-slow-types
+          jsr_has "$V"
+
+  publish-mcp:
+    name: Publish MCP registry
+    needs: [publish-npm]  # the registry verifies mcpName against the live npm package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # mcp-publisher github-oidc
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install mcp-publisher
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP" mcp-publisher
+      - name: Login and publish server.json
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish
+
+  release:
+    name: GitHub release + registry verification
+    needs: [publish-npm, publish-jsr, publish-mcp]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: npm and JSR both serve this version
+        run: |
+          set -euo pipefail
+          V=$(node -p "require('./package.json').version")
+          test "$(npm view @btr-protocol/sdk version)" = "$V"
+          curl -fsS https://jsr.io/@btr-protocol/sdk/meta.json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const m=JSON.parse(s);process.exit(m.latest===process.argv[1]?0:1)})' "$V"
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

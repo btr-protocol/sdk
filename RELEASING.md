@@ -1,20 +1,32 @@
 # Releasing @btr-protocol/sdk
 
-Owner-only. Nothing here runs in CI. Version bump rule: patch = fixes, minor = features or any
-breaking change while 0.x, major once 1.0. Keep these in lockstep: `package.json` version,
-`jsr.json` version, `server.json` version (top-level and `packages[0].version`), CHANGELOG heading.
+npm, JSR and the MCP registry (`io.github.btr-protocol/btr-mcp`) publish together from one tag, by
+`.github/workflows/release.yml`. Nothing publishes from a branch or a PR.
 
-1. On a clean `main`: `git fetch --prune && git status` (clean, not behind).
-2. Move CHANGELOG `Unreleased` to `## X.Y.Z - date`; bump the four version fields above.
-3. `bun install && bun run fetch-abis && BTR_DEX_EVM_SRC=<dex-evm checkout at the test.yml pin> bun run check`
-4. `npm pack --dry-run` (generated `src/abis/Pool.ts`, `Admin.ts` must be listed).
-5. Commit `chore(release): vX.Y.Z`, push, then signed tag: `git tag -s vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
-6. npm (2FA prompt): `npm publish --access public`
-7. JSR: `bunx jsr publish` (browser auth; add `--allow-slow-types` until slow types are fixed).
-8. MCP registry (after npm is live, the registry verifies `mcpName` in the published package):
-   `mcp-publisher login github && mcp-publisher publish` (installs: `brew install mcp-publisher`).
-9. Verify: `npm view @btr-protocol/sdk version`, `bunx jsr info @btr-protocol/sdk` (or jsr.io page), registry search for `io.github.btr-protocol/btr-mcp`.
+Version bump rule: patch = fixes, minor = features or any breaking change while 0.x, major once 1.0.
+Keep these in lockstep: `package.json` version, `jsr.json` version, `server.json` version (top-level and
+`packages[0].version`), and the CHANGELOG top heading `## X.Y.Z - YYYY-MM-DD`. `scripts/check-release.ts`
+fails CI on any mismatch.
+
+1. Land the release PR on `main` (version fields, dated CHANGELOG heading). CI (`test.yml`) must be green.
+2. Tag the merged commit: `git tag -s vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
+3. `release.yml` runs: `ci` (the test.yml gate) and `verify` (tag == versions == CHANGELOG), then
+   `publish-npm`, `publish-jsr` and `publish-mcp` in parallel (`publish-mcp` after npm), then `release`
+   (GitHub release plus a check that npm and JSR both serve the version). If any job fails or is skipped,
+   `release` does not run. Re-run the failed run after fixing; publish steps skip versions already live.
+4. Verify: `npm view @btr-protocol/sdk version`, `curl -s https://jsr.io/@btr-protocol/sdk/meta.json`
+   (`latest`), and the MCP registry entry for `io.github.btr-protocol/btr-mcp`.
+
+One-time owner setup (not in the repo):
+- npm: trusted publisher for `@btr-protocol/sdk` = GitHub `btr-protocol/sdk`, workflow `release.yml`.
+- JSR: scope `btr-protocol` already linked to `btr-protocol/sdk`; OIDC needs no token.
+- MCP registry: `io.github.btr-protocol/btr-mcp` namespace owned by the `btr-protocol` GitHub org/user.
+
+Gate notes: `prepublishOnly` (fetch-abis + typecheck + test) is skipped on publish (`--ignore-scripts`)
+because the `ci` job already ran the same gate on the tagged commit with the sibling pins.
+Generated `src/abis/Pool.ts` and `Admin.ts` are built by `bun run fetch-abis` in the publish jobs and are
+gitignored, so they are not in the repo.
 
 Note: the MCP registry composes `bunx <identifier>`, which cannot name the `btr-mcp` bin of a
 two-bin package; clients should use `bunx -p @btr-protocol/sdk btr-mcp` (README). Confirm the
-published listing's launch line after step 8.
+published listing's launch line after the first publish.

@@ -1,0 +1,39 @@
+# Pinned sibling checkouts (back, dex-evm, shared, dex-evm-v13) that gen-constants, fetch-abis and the
+# solidity-mirror test read. Shared by test.yml and release.yml so both build from the same pins.
+# The token is passed to each git command via `-c http.extraheader` (env, masked), never written to
+# .git/config or a remote URL, so the bun install and tests below (PR code) cannot read it from disk.
+name: Sibling checkouts
+description: Clone the pinned sibling repos next to the sdk checkout (../back, ../dex-evm, ../shared, ../dex-evm-v13).
+inputs:
+  token:
+    description: Read token for the private btr-protocol siblings (CI_SIBLING_TOKEN).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Clone pinned siblings
+      shell: bash
+      env:
+        CI_SIBLING_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        AUTH=$(printf 'x-access-token:%s' "$CI_SIBLING_TOKEN" | base64 -w0)
+        echo "::add-mask::$AUTH"
+        g() { git -c "http.extraheader=AUTHORIZATION: basic $AUTH" "$@"; }
+        sib() { # name sparse-paths... sha
+          local n=$1 sha=${!#}; local paths=("${@:2:$#-2}")
+          g clone -q --filter=blob:none --no-checkout "https://github.com/btr-protocol/$n" "../$n"
+          git -C "../$n" sparse-checkout set "${paths[@]}"
+          g -C "../$n" checkout -q "$sha"
+        }
+        # back abis: back pins sdk in turn, so pin back at a commit whose abis/ matches its head.
+        sib back abis 22e7ac1a6527ebbe3191c0d5a2ed9196f2e1ed60
+        # dex-evm 3b832825: the tree that recorded the live v12 poolImpl 0x997d3716 (its linked libraries
+        # and constants). tools/consts.py is what gen-constants runs; test/proto holds the cov vectors.
+        sib dex-evm src abi tools deployments test/proto 3b8328252e060420db439e3420d16b76008b9176
+        # shared at that tree's SHARED_REF (Role.FLASH_BORROWER; 1f2d4fc4 predates it).
+        sib shared evm/src ccebe7e9ee623a29ecaf119b90fe41a18b112b01
+        # v13 numbering (FLAGS_V13): e3472d0f, the source of the v14 impl M2 installs.
+        g clone -q --filter=blob:none --no-checkout "https://github.com/btr-protocol/dex-evm" ../dex-evm-v13
+        git -C ../dex-evm-v13 sparse-checkout set src tools
+        g -C ../dex-evm-v13 checkout -q e3472d0fb706c5ad28d0f0a3cca7649e47d0ae4a
