@@ -35,26 +35,12 @@ const MIN_BATCH = 16;
 export const EXCLUDED_HOSTS: Readonly<Record<number, readonly string[]>> = {
   143: ['monad-mainnet.rpc.sentio.xyz', 'rpc.sentio.xyz', 'gm.monad.at.htw.tech'],
 };
-/** Rows the pinned dex-evm predates, added to its list before the pick. The Monad row is dex-evm
- *  `aab257c8` (Dec 3), which replaced the htw endpoint; the 11-16 pin (`3b832825`) lacks it. Drop an
- *  entry once the pin moves past the commit that carries the row. */
-export const INCLUDED_ROWS: Readonly<Record<number, readonly Row[]>> = {
-  143: [{ url: 'https://monad.drpc.org', rps: 20, batch_max: 100, weight: 15, browser: true }],
-};
 const excluded = (chainId: number, url: string) =>
   (EXCLUDED_HOSTS[chainId] ?? []).includes(new URL(url).hostname);
 
 type Row =
   | string
-  | {
-      url: string;
-      rps?: number;
-      batch_max?: number;
-      rps_total?: number;
-      weight?: number;
-      paid?: boolean;
-      browser?: boolean;
-    };
+  | { url: string; batch_max?: number; rps_total?: number; paid?: boolean; browser?: boolean };
 
 export function rpcsFromChains(
   file: { rpc: Record<string, Row[]> },
@@ -107,11 +93,30 @@ export function rpcsFromChains(
   return out;
 }
 
-/** The pinned list plus `INCLUDED_ROWS`. Applied by the generator only, so the rpc tests keep their fixtures. */
-export const withIncludedRows = (file: { rpc: Record<string, Row[]> }) => {
-  const rpc: Record<string, Row[]> = { ...file.rpc };
-  for (const [id, extra] of Object.entries(INCLUDED_ROWS)) rpc[id] = [...(rpc[id] ?? []), ...extra];
-  return { ...file, rpc };
+/** Explicit endpoints the pinned dex-evm predates. Each is spliced into its chain's picks at the fixed
+ *  slot `at` (0-based) after ranking, so it lands where the committed list has it regardless of rank.
+ *  Monad: `monad.drpc.org` from dex-evm `aab257c8` (Dec 3, which replaced the htw endpoint); the 11-16
+ *  pin (`3b832825`) lacks it. Drop the entry once the pin moves past `aab257c8`. */
+export const INCLUDED_AT: Readonly<Record<number, { at: number; urls: readonly string[] }>> = {
+  143: { at: 1, urls: ['https://monad.drpc.org'] },
+};
+
+/** Splices `INCLUDED_AT` into the picks and cuts the list to `top`. An included URL that fails `unusable`
+ *  fails the run, as a ranked one does. */
+export const withIncluded = (
+  picks: Record<number, string[]>,
+  top: number,
+): Record<number, string[]> => {
+  const out: Record<number, string[]> = { ...picks };
+  for (const [id, { at, urls }] of Object.entries(INCLUDED_AT)) {
+    for (const u of urls) {
+      const why = unusable(u, undefined);
+      if (why) throw new Error(`gen-rpcs: included chain ${id} ${u}: ${why}`);
+    }
+    const rest = (out[Number(id)] ?? []).filter((u) => !urls.includes(u));
+    out[Number(id)] = [...rest.slice(0, at), ...urls, ...rest.slice(at)].slice(0, top);
+  }
+  return out;
 };
 
 /** Served chains whose quorum endpoints share an eTLD+1 operator: one DNS/operator compromise would pass unanimity.
@@ -192,9 +197,9 @@ if (import.meta.main) {
   if (!existsSync(src)) console.log(`gen-rpcs: ${src} absent: keeping the committed list`);
   else {
     const out = join(root, 'src', 'eth', 'rpcs.generated.ts');
-    const file = withIncludedRows(JSON.parse(readFileSync(src, 'utf8')));
-    const rpcs = rpcsFromChains(file);
-    const quorum = rpcsFromChains(file, QUORUM_TOP);
+    const file = JSON.parse(readFileSync(src, 'utf8'));
+    const rpcs = withIncluded(rpcsFromChains(file), TOP);
+    const quorum = withIncluded(rpcsFromChains(file, QUORUM_TOP), QUORUM_TOP);
     // Every chain in the list is checked, served or not: a short one is named in the output.
     const short = shortQuorums(quorum, Object.keys(file.rpc).map(Number));
     const served = servedChainIds(dexEvm);
