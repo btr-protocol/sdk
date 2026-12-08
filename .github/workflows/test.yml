@@ -9,6 +9,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call: # release.yml runs this gate before it publishes
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -63,5 +64,8 @@ jobs:
       - name: Generated constants match the pins
         run: bun scripts/gen-constants.ts && git diff --exit-code src/abis
       - run: bun run typecheck
+      # Live Monad pool read (test/live-v14.test.ts) runs here, on the relay, not on a bare checkout.
       - run: bun test
+        env:
+          BTR_LIVE_TESTS: '1'
       - run: bun run lint

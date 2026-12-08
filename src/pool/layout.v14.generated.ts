@@ -195,3 +195,36 @@ export const V14_GATE_DEPOSITS = 2;
 export const V14_CURVE_INDEX_LANES = 64;
 /** `TOKEN_INDEX`: 128 u8 entries `id + 1`, probe from `uint160(token) & 127`. */
 export const V14_TOKEN_INDEX_LANES = 128;
+
+/**
+ * `IPool.OpType` of dex-evm e3472d0f, the admin op a v14 pool executes. Ordinals 0..16 equal the
+ * v12 `OpType` (`abis/solidity.generated.ts`, pinned to 3b832825, which predates the v14 members);
+ * 17..22 are appended in v14. Ordinals are indexer wire format: never renumber.
+ * `test/v14-optype.test.ts` pins every member to `src/interfaces/IPool.sol` of the v13 sibling.
+ */
+export const OpTypeV14 = {
+  NONE: 0,
+  MIGRATE_BASE_TOKEN: 1,
+  UPDATE_ANCHOR: 2,
+  UPDATE_TREASURY: 3,
+  UPDATE_HOOK: 4,
+  ADD_ASSET: 5,
+  UPDATE_RISK: 6,
+  UPDATE_FEES: 7,
+  UPDATE_PROFILE: 8,
+  UPDATE_CURVE: 9,
+  UPDATE_ASSET_PARAMS: 10,
+  SWEEP: 11,
+  BACKFILL_LEGS: 12,
+  UPDATE_POOL_ADMIN: 13,
+  UPDATE_CLASS_RISK: 14,
+  UPDATE_SWAP_GATE: 15,
+  UPDATE_FEE_FLOOR: 16,
+  OPEN_GATES: 17,
+  UPDATE_FENCES: 18,
+  RETIER: 19,
+  UPDATE_HOT_GATE: 20,
+  UPDATE_CLASS_PARAMS: 21,
+  UPDATE_LEG_GRACE: 22,
+} as const;
+export type OpTypeV14 = (typeof OpTypeV14)[keyof typeof OpTypeV14];
