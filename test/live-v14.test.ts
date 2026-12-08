@@ -22,6 +22,11 @@ const LIVE_TIMEOUT_MS = 60_000;
 
 const d = LIVE ? describe : describe.skip;
 
+// The 143 venue names the core pool as `stable`. Offline: a stale generated file fails here, not only live.
+test('the 143 venue record names the core pool', () => {
+  expect(DEPLOYED_VENUES[MONAD]?.contracts.stable?.toLowerCase()).toBe(POOL.toLowerCase());
+});
+
 d('live Monad core pool (v14)', () => {
   const provider = relayProvider(MONAD, { callGas: CALL_GAS });
   const tokens = DEPLOYED_VENUES[MONAD]!.tokens;
@@ -41,15 +46,14 @@ d('live Monad core pool (v14)', () => {
   test(
     'core legs decode to sane values',
     async () => {
-      for (const sym of ['USDC', 'WETH', 'WMON']) {
+      const decimals: Record<string, number> = { USDC: 6, WETH: 18, WMON: 18 };
+      for (const [sym, want] of Object.entries(decimals)) {
         const token = tokens[sym] as Address | undefined;
         expect(token, `${sym} in the 143 venue record`).toBeDefined();
         const a = await getAsset(provider, POOL, token!);
-        expect(a.decimals, `${sym} decimals`).toBeGreaterThan(0);
-        expect(a.decimals, `${sym} decimals`).toBeLessThanOrEqual(18);
+        expect(a.decimals, `${sym} decimals`).toBe(want);
         expect(a.curveId, `${sym} curveId (0 = no curve)`).toBeGreaterThan(0);
         expect(a.minFeePbps, `${sym} minFeePbps`).toBeLessThan(10_000);
-        expect(a.reserves >= 0n && a.liabilities >= 0n, `${sym} balances`).toBe(true);
       }
     },
     LIVE_TIMEOUT_MS,
