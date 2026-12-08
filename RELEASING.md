@@ -1,30 +1,41 @@
 # Releasing @btr-protocol/sdk
 
-Owner-only trigger. A `vX.Y.Z` tag runs `.github/workflows/release.yml`: it publishes npm and JSR
-in one job, and fails if either side is skipped. Version bump rule: patch = fixes, minor = features
-or any breaking change while 0.x, major once 1.0. Keep these in lockstep: `package.json` version,
-`jsr.json` version, `server.json` version (top-level and `packages[0].version`), CHANGELOG heading
-(`## X.Y.Z - YYYY-MM-DD`, not `Unreleased`). The release job checks all of them against the tag.
+One flow. A `vX.Y.Z` tag runs `.github/workflows/release.yml`, which publishes npm and JSR and creates
+the GitHub release. The MCP registry is one manual step after npm serves the version. Nothing publishes
+from a branch or a PR.
 
-1. Bump the four version fields and date the CHANGELOG heading, through a PR to `main` (main is
-   PR-only). Check both export maps still name the same files (the release job checks this too).
-2. Merge once CI is green (`test.yml`: typecheck, tests, lint, live Monad v14 read).
-3. On the merged `main`: `git fetch --prune && git status` (clean, not behind), then a signed tag:
-   `git tag -s vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`
-4. The release run does, in order: verify (tag = versions = changelog = export maps), gate
-   (`test.yml`), publish (`npm publish --provenance`, then `bunx jsr publish --allow-slow-types`
-   over GitHub OIDC), registry check (npm and jsr.io both serve X.Y.Z, 5 minutes max), GitHub
-   release from the CHANGELOG section.
-   Needs repo secrets `CI_SIBLING_TOKEN` (exists) and `NPM_TOKEN` (must be added by the owner; names
-   only, value never printed). JSR linkage to `btr-protocol/sdk` already exists on jsr.io.
-5. If the publish job fails after npm succeeded, npm cannot republish X.Y.Z: bump to X.Y.(Z+1)
-   and redo the tag, or publish the missing JSR side by hand from the same commit.
-6. MCP registry (not in CI yet; run after npm serves X.Y.Z, since the registry verifies `mcpName`
-   in the published package): `mcp-publisher login github && mcp-publisher publish`
-   (install: `brew install mcp-publisher`). Confirm the launch line after publishing.
-7. Verify: `npm view @btr-protocol/sdk version`, `curl -s https://jsr.io/@btr-protocol/sdk/meta.json`
-   (`latest` and `versions`), registry search for `io.github.btr-protocol/btr-mcp`.
+Version rule: patch = fixes, minor = features or any breaking change while 0.x, major once 1.0. Keep in
+lockstep: `package.json` `version`, `jsr.json` `version`, `server.json` `version` and `packages[0].version`,
+and the CHANGELOG top heading `## X.Y.Z - YYYY-MM-DD`. `scripts/check-release.ts` fails CI on any mismatch
+and on export maps that differ between `package.json` and `jsr.json`.
 
-Note: the MCP registry composes `bunx <identifier>`, which cannot name the `btr-mcp` bin of a
-two-bin package; clients should use `bunx -p @btr-protocol/sdk btr-mcp` (README). Confirm the
-published listing's launch line after step 6.
+1. Release PR to `main` (PR-only): bump the four version fields and date the CHANGELOG heading. CI
+   (`test.yml`) must be green. Merge.
+2. Tag: an owner admin creates the tag, because the tags-gate ruleset allows only admins to create `v*`
+   tags. On the merged `main`: `git fetch --prune && git checkout main && git pull --ff-only`, then
+   `git tag -s vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`.
+3. `release.yml` runs in this order and stops at the first failure:
+   - `verify`: tag == every version field == CHANGELOG heading; the export maps agree.
+   - `gate`: `test.yml` (typecheck, tests, lint, live Monad v14 read, JSR dry run).
+   - `build`: repo code runs here (`fetch-abis`, pack the tree). No OIDC.
+   - `publish`: no repo code runs. `npm publish --provenance --ignore-scripts` (npm trusted publishing)
+     then `jsr publish` (GitHub OIDC). No npm token exists in the workflow.
+   - `check`: npm and jsr.io both serve X.Y.Z (5 minutes max).
+   - `github-release`: notes from the CHANGELOG section.
+   If a run fails, fix it and re-run the failed run. Publish steps skip a side that is already live, so a
+   re-run publishes only what is missing.
+4. MCP registry, after `check` is green (the registry verifies `mcpName` against the live npm package),
+   from the tagged checkout: `mcp-publisher login github && mcp-publisher publish` (install:
+   `brew install mcp-publisher`). `server.json` launches `bunx -p @btr-protocol/sdk btr-mcp`: the bin is a
+   bun script and the registry cannot name a bin of a two-bin package, so the launch line is spelled out
+   as runtime and package arguments. Confirm the listed launch line after publishing.
+5. Verify: `npm view @btr-protocol/sdk version`; `curl -s https://jsr.io/@btr-protocol/sdk/meta.json | jq .latest`;
+   the MCP registry search for `io.github.btr-protocol/btr-mcp`.
+
+One-time owner setup (not in the repo; names only, no values):
+- npm: trusted publisher on package `@btr-protocol/sdk` = GitHub repository `btr-protocol/sdk`, workflow
+  `release.yml`, no environment. Then remove any `NPM_TOKEN` repo secret; the workflow does not use one.
+- JSR: scope `btr-protocol` already linked to `btr-protocol/sdk` (OIDC, no token).
+- MCP registry: namespace `io.github.btr-protocol/*` owned by the GitHub login used in step 4.
+- Repo secret `CI_SIBLING_TOKEN` (read token for the pinned private siblings): already present.
+- Tags-gate ruleset: `v*` tags creatable by admins only (already present).
