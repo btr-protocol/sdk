@@ -20,6 +20,9 @@ import { MAX_CLOCK_SKEW_S } from '../utils/constants';
 import { toAsset } from './asset.js';
 import { type PoolGates, canonicalFlags } from './flags.js';
 import { V14_GATE_DEPOSITS, V14_GATE_SWAPS } from './layout.v14.generated.js';
+
+/** The v14 admin op ordinals (dex-evm e3472d0f); `OpType` stays the v12 mirror. */
+export { OpTypeV14 } from './layout.v14.generated.js';
 import { type PoolLayoutInfo, UnsupportedPoolLayout, readPoolLayout } from './storage.js';
 
 // ─────────────────────────────────────────────────────────────
