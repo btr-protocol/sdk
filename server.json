@@ -12,6 +12,8 @@
       "identifier": "@btr-protocol/sdk",
       "version": "0.9.0",
       "runtimeHint": "bunx",
+      "runtimeArguments": [{ "type": "named", "name": "-p" }],
+      "packageArguments": [{ "type": "positional", "value": "btr-mcp" }],
       "transport": { "type": "stdio" }
     }
   ]
