@@ -33,21 +33,38 @@ const MIN_BATCH = 16;
  *  were dropped from the browser set, commit a9ed22a0f). Applied to the wallet and quorum lists alike,
  *  so a removal is made here, in the source of the output, not by hand-editing the generated file. */
 export const EXCLUDED_HOSTS: Readonly<Record<number, readonly string[]>> = {
-  143: ['monad-mainnet.rpc.sentio.xyz', 'rpc.sentio.xyz'],
+  143: ['monad-mainnet.rpc.sentio.xyz', 'rpc.sentio.xyz', 'gm.monad.at.htw.tech'],
+};
+/** Rows the pinned dex-evm predates, added to its list before the pick. The Monad row is dex-evm
+ *  `aab257c8` (Dec 3), which replaced the htw endpoint; the 11-16 pin (`3b832825`) lacks it. Drop an
+ *  entry once the pin moves past the commit that carries the row. */
+export const INCLUDED_ROWS: Readonly<Record<number, readonly Row[]>> = {
+  143: [{ url: 'https://monad.drpc.org', rps: 20, batch_max: 100, weight: 15, browser: true }],
 };
 const excluded = (chainId: number, url: string) =>
   (EXCLUDED_HOSTS[chainId] ?? []).includes(new URL(url).hostname);
 
 type Row =
   | string
-  | { url: string; batch_max?: number; rps_total?: number; paid?: boolean; browser?: boolean };
+  | {
+      url: string;
+      rps?: number;
+      batch_max?: number;
+      rps_total?: number;
+      weight?: number;
+      paid?: boolean;
+      browser?: boolean;
+    };
 
 export function rpcsFromChains(
   file: { rpc: Record<string, Row[]> },
   top = TOP,
 ): Record<number, string[]> {
   const out: Record<number, string[]> = {};
-  for (const [id, rows] of Object.entries(file.rpc).sort(([a], [b]) => Number(a) - Number(b))) {
+  const lists: Record<string, Row[]> = { ...file.rpc };
+  for (const [id, extra] of Object.entries(INCLUDED_ROWS))
+    lists[id] = [...(lists[id] ?? []), ...extra];
+  for (const [id, rows] of Object.entries(lists).sort(([a], [b]) => Number(a) - Number(b))) {
     const rank = (r: Row) => {
       const url = norm(typeof r === 'string' ? r : r.url);
       const wide = typeof r === 'string' || !r.batch_max || r.batch_max >= MIN_BATCH;
