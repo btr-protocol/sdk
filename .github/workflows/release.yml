@@ -106,7 +106,8 @@ jobs:
           if curl -fsS https://jsr.io/@btr-protocol/sdk/meta.json | jq -e --arg v "$VERSION" '.versions[$v]' >/dev/null; then
             echo "jsr $VERSION already live"; exit 0
           fi
-          npx -y jsr publish --allow-slow-types
+          # --allow-dirty: the tree is the build job's output, which fetch-abis regenerated (same as before).
+          npx -y jsr publish --allow-slow-types --allow-dirty
 
   check:
     name: npm and JSR serve the version
