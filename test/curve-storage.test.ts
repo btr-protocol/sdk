@@ -53,6 +53,7 @@ function wordProvider(words: string[] = fx.words): Eip1193Provider & { codes: nu
       return counter.codes;
     },
     request: async ({ method }: { method: string; params?: unknown[] }) => {
+      if (method === 'eth_blockNumber') return '0x1' as Hex; // readBookended pins one block
       if (method === 'eth_call') return `0x${'5'.padStart(64, '0')}` as Hex;
       if (method !== 'eth_getCode') throw new Error(`unexpected ${method}`);
       counter.codes += 1;

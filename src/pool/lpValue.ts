@@ -108,15 +108,18 @@ const UNKNOWN = (token: Address): LegLpValue => ({
   blockTs: null,
 });
 
-/** A provider whose `latest` state reads (eth_call, eth_getStorageAt) are rewritten to `block`: the sdk readers all read `latest`. Any OTHER block tag on those
- *  methods throws instead of passing through, so a reader that learns to pass its own tag cannot silently mix blocks. */
+const PINNED_READS = new Set(['eth_call', 'eth_getStorageAt', 'eth_getCode']);
+
+/** A provider whose `latest` state reads (eth_call, eth_getStorageAt, eth_getCode) are rewritten to `block`, and whose `eth_blockNumber` answers `block`:
+ *  the sdk readers pin the head they see (`readBookended`), so they pin THIS block. Any OTHER block tag on those methods throws instead of passing through,
+ *  so a reader cannot silently mix blocks. */
 export function pinBlock(provider: Eip1193Provider, block: number): Eip1193Provider {
   const tag = `0x${block.toString(16)}`;
   return {
     ...provider,
     request: ((args: { method: string; params?: unknown[] }) => {
-      if (args.method !== 'eth_call' && args.method !== 'eth_getStorageAt')
-        return provider.request(args as never);
+      if (args.method === 'eth_blockNumber') return Promise.resolve(tag);
+      if (!PINNED_READS.has(args.method)) return provider.request(args as never);
       const params = [...(args.params ?? [])];
       const at = params.length - 1;
       if (params[at] !== 'latest' && params[at] !== tag)

@@ -20,7 +20,7 @@ import { MAX_CLOCK_SKEW_S } from '../utils/constants';
 import { toAsset } from './asset.js';
 import { type PoolGates, canonicalFlags } from './flags.js';
 import { V14_GATE_DEPOSITS, V14_GATE_SWAPS } from './layout.v14.generated.js';
-import { type PoolLayoutInfo, UnsupportedPoolLayout, readPoolLayout } from './storage.js';
+import { type PoolLayoutInfo, UnsupportedPoolLayout, readBookended } from './storage.js';
 
 // ─────────────────────────────────────────────────────────────
 // Pool ABI (View Functions Only)
@@ -134,48 +134,12 @@ function foldFlags(info: PoolLayoutInfo, raw: number, pool: Address): number {
   return folded;
 }
 
-/** How many times a read is retried when the pool's layout moves under it. */
-const BOOKEND_ATTEMPTS = 3;
-
-/**
- * Read data with the pool's layout checked on BOTH sides. A `storageVersion()`/tag flip between
- * the bookends means the data may have been produced under the other layout (a v12 word decoded as
- * v13, or the reverse), so the read is retried. The flip is one-way (12 -> 14), so equal bookends
- * prove the data and the layout agree. After {@link BOOKEND_ATTEMPTS} moving reads, fail closed.
- */
-async function readBookended<T>(
-  provider: Eip1193Provider,
-  pool: Address,
-  read: () => Promise<T>,
-): Promise<{ info: PoolLayoutInfo; data: T }> {
-  let seen: { before: PoolLayoutInfo; after: PoolLayoutInfo } | undefined;
-  for (let attempt = 0; attempt < BOOKEND_ATTEMPTS; attempt++) {
-    const before = await readPoolLayout(provider, pool);
-    const data = await read();
-    const after = await readPoolLayout(provider, pool);
-    if (
-      before.storageVersion === after.storageVersion &&
-      before.layoutTag === after.layoutTag &&
-      before.layout === after.layout
-    )
-      return { info: after, data };
-    seen = { before, after };
-  }
-  const { before, after } = seen!;
-  throw new UnsupportedPoolLayout(
-    pool,
-    after.storageVersion,
-    after.layoutTag,
-    `pool layout moved during the read at ${pool}: ${before.storageVersion}/${before.layoutTag} -> ` +
-      `${after.storageVersion}/${after.layoutTag} (${BOOKEND_ATTEMPTS} attempts)`,
-  );
-}
-
 /**
  * Fetch asset data from pool contract. On a v14 pool the ABI's `flags` are the v13 numbering and
  * the per-leg gates have moved pool-wide; the returned word is folded to the canonical v12
- * numbering (`canonicalFlags`) exactly as the v12 path served it. The layout is read before and
- * after the ABI call, so a flip mid-read cannot mis-fold a word produced under the other layout.
+ * numbering (`canonicalFlags`) exactly as the v12 path served it. The layout and the ABI call are
+ * read at ONE pinned block and the layout re-read after (`readBookended`), so a flip mid-read
+ * cannot mis-fold a word produced under the other layout.
  */
 export async function getAsset(
   provider: Eip1193Provider,
@@ -184,10 +148,10 @@ export async function getAsset(
 ): Promise<Asset> {
   const calldata = encodeFn({ abi: POOL_ABI, functionName: 'getAsset', args: [tokenAddress] });
 
-  const { info, data: asset } = await readBookended(provider, poolAddress, async () => {
+  const { info, data: asset } = await readBookended(provider, poolAddress, async (_, block) => {
     const result = (await provider.request({
       method: 'eth_call',
-      params: [{ to: poolAddress, data: calldata }, 'latest'],
+      params: [{ to: poolAddress, data: calldata }, block],
     })) as Hex;
     return toAsset(decodeFn({ abi: POOL_ABI, functionName: 'getAsset', data: result }));
   });
@@ -265,7 +229,9 @@ export type {
   RiskConfig,
 } from './storage.js';
 export {
+  BOOKEND_ATTEMPTS,
   UnsupportedPoolLayout,
+  readBookended,
   readPoolGates,
   readPoolLayout,
   readPoolVersion,
@@ -385,7 +351,7 @@ export async function getPoolData(
   // eth_call and throws, same contract as the per-token loop this replaced. The layout is read on
   // BOTH sides of the batch: if the pool flips mid-read the batch is retried, so a v12 word is
   // never folded as v13 (or the reverse).
-  const { info, data: res } = await readBookended(provider, poolAddress, () =>
+  const { info, data: res } = await readBookended(provider, poolAddress, (_, block) =>
     multicallStrict<Asset | bigint>(
       provider,
       tokens.flatMap((t) => [
@@ -397,6 +363,7 @@ export async function getPoolData(
           args: [t.address],
         },
       ]),
+      { block },
     ),
   );
 

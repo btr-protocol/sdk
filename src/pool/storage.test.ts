@@ -279,6 +279,7 @@ describe('readCurve (NUQuarticLib.Curve storage decode)', () => {
   const POINTER = '0x67203ddaCBdF2A9eF8289C271525271F4e0c0F0d';
   const v5 = (code: string): Eip1193Provider => ({
     request: async ({ method, params }) => {
+      if (method === 'eth_blockNumber') return '0x1'; // readBookended pins one block
       if (method === 'eth_call') return `0x${'5'.padStart(64, '0')}`;
       if (method === 'eth_getCode') {
         return (params as string[])[0].toLowerCase() === POINTER.toLowerCase() ? code : '0x';
@@ -363,11 +364,11 @@ describe('versioned readers', () => {
     } as unknown as Eip1193Provider;
     await readSolvencyState(provider, pool);
     await readSolvencyState(provider, pool);
-    // fresh on every user-facing read, never a cached layout
-    expect(calls).toBe(2);
+    // fresh on every user-facing read, never a cached layout: version read before AND after the data
+    expect(calls).toBe(4);
     version = 12;
     await readSolvencyState(provider, pool);
-    expect(calls).toBe(3);
+    expect(calls).toBe(6);
   });
 
   test('readOracleConfig: off Asset slot 2 on v5; retired versions throw', async () => {

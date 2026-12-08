@@ -20,7 +20,9 @@ import {
   v14ColdRec,
   v14LegBase,
 } from './layout.v14.generated';
+import { pinBlock as pinProvider } from './lpValue';
 import {
+  BOOKEND_ATTEMPTS,
   UnsupportedPoolLayout,
   mappingBase,
   readClassHead,
@@ -427,5 +429,104 @@ describe('v14 slot constants', () => {
     expect(V14_SLOTS.CURVE_INDEX).toBe(496n);
     expect(V14_COLD.CURVE_ID).toEqual([0, 160, 16]);
     expect(V14_COLD.MAX_LIAB_WEIGHT_BPS).toEqual([3, 0, 16]);
+  });
+});
+
+/**
+ * Every exported per-leg reader goes through ONE bookended, block-pinned read (`readBookended`):
+ * pin a block, detect the layout at it, read the data at it, re-detect at it. Regression for the
+ * helpers that detected once at `latest` and then read their words at another block (or `latest`).
+ */
+describe('bookended, block-pinned per-leg reads', () => {
+  const PIN = '0x2a';
+  const TOKEN = tok(idxOf('WETH'));
+
+  /** v14 storage served per block tag; records every tag and counts `storageVersion()` calls. */
+  function recording(opts: {
+    head?: string | null;
+    version?: () => number;
+  }): Eip1193Provider & { tags: string[]; versionCalls: number } {
+    const slots = v14Slots();
+    const rec = { tags: [] as string[], versionCalls: 0 };
+    return Object.assign(rec, {
+      request: async ({ method, params }: { method: string; params: unknown[] }) => {
+        if (method === 'eth_blockNumber') {
+          if (opts.head === null)
+            throw Object.assign(new Error('no such method'), { code: -32601 });
+          return opts.head ?? PIN;
+        }
+        rec.tags.push(String(params[params.length - 1]));
+        if (method === 'eth_call') {
+          // only the pool answers `storageVersion()`; an impl `classes()` call is not a bookend
+          if ((params[0] as { to: string }).to !== POOL) return '0x';
+          rec.versionCalls++;
+          return word(opts.version ? opts.version() : 14);
+        }
+        if (method === 'eth_getCode') return '0x';
+        return slots.get(BigInt(params[1] as string)) ?? word(0);
+      },
+    }) as unknown as Eip1193Provider & { tags: string[]; versionCalls: number };
+  }
+
+  const helpers: Array<[string, (p: Eip1193Provider) => Promise<unknown>]> = [
+    ['readLegV14', (p) => readLegV14(p, POOL, TOKEN)],
+    ['readMarks', (p) => readMarks(p, POOL, TOKEN, 1_800_000_000)],
+    ['readLegCov', (p) => readLegCov(p, POOL, TOKEN)],
+    ['readCurve', (p) => readCurve(p, POOL, 2)],
+    ['readClassHead', (p) => readClassHead(p, POOL, TOKEN)],
+    ['readCustody', (p) => readCustody(p, POOL, TOKEN)],
+    ['readPoolGates', (p) => readPoolGates(p, POOL)],
+    ['readOracleConfig', (p) => readOracleConfig(p, POOL, TOKEN)],
+    ['readSolvencyState', (p) => readSolvencyState(p, POOL)],
+  ];
+
+  for (const [name, call] of helpers) {
+    test(`${name}: every word at the ONE pinned block, layout read before AND after`, async () => {
+      const p = recording({});
+      await call(p);
+      expect(p.tags.length).toBeGreaterThan(2);
+      expect(new Set(p.tags)).toEqual(new Set([PIN]));
+      expect(p.versionCalls).toBe(2);
+    });
+
+    test(`${name}: a v12 -> v14 flip between the bookends is retried, never served`, async () => {
+      // Unpinnable provider (no eth_blockNumber): every read is `latest`, so only the after-bookend
+      // catches a flip. The first detection sees v12, everything after sees v14.
+      let n = 0;
+      const p = recording({ head: null, version: () => (n++ === 0 ? 12 : 14) });
+      const flipped = await call(p);
+      const clean = await call(recording({}));
+      expect(flipped).toEqual(clean);
+      // attempt 1: before (12) + after (14); attempt 2: before + after (14)
+      expect(p.versionCalls).toBe(4);
+    });
+
+    test(`${name}: a layout that keeps moving fails closed after BOOKEND_ATTEMPTS`, async () => {
+      let n = 0;
+      const p = recording({ head: null, version: () => (n++ % 2 === 0 ? 12 : 14) });
+      await expect(call(p)).rejects.toThrow('pool layout moved during the read');
+      expect(p.versionCalls).toBe(2 * BOOKEND_ATTEMPTS);
+    });
+  }
+
+  test('readCurve: index, header and segments at one block (the v14 blob read is pinned too)', async () => {
+    const p = recording({});
+    expect(await readCurve(p, POOL, 2)).not.toBeNull();
+    expect(new Set(p.tags)).toEqual(new Set([PIN]));
+  });
+
+  test('an outer pinned provider (readLegLpValues) is honoured, not fought: one tag end to end', async () => {
+    // The node's head has moved on (0x99); the lpValue pin wrapper must answer its own block, so the
+    // bookend pins 0x2a and the wrapper never sees a foreign tag (it throws on one).
+    const inner = recording({ head: '0x99' });
+    const at = pinProvider(inner, 0x2a);
+    for (const [, call] of helpers) await call(at);
+    expect(new Set(inner.tags)).toEqual(new Set([PIN]));
+  });
+
+  test('a read failing under a STABLE layout surfaces its own error (no retry)', async () => {
+    const p = recording({});
+    await expect(readLegV14(p, POOL, `0x${'77'.repeat(20)}`)).rejects.toThrow('not a listed leg');
+    expect(p.versionCalls).toBe(2);
   });
 });
