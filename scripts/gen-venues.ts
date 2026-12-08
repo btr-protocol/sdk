@@ -47,6 +47,9 @@ const ZERO = /^0x0{40}$/i;
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
 // Addresses that are people, not contracts: kept out of `contracts`.
 const ROLES = new Set(['deployer', 'owner', 'guardian', 'treasury']);
+// Pending upgrade records (`pendingPoolImpl`, `pendingAdminImpl`, ...) are proposals, not the live
+// deployment: they never enter the shipped venues, so the SDK names only what is deployed.
+const PENDING = /^pending/;
 
 const read = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
 
@@ -102,7 +105,7 @@ function versionOf(deploy: Record<string, any>, pools: Record<string, any>, stat
   const pls: Record<string, string> = {};
   for (const rec of [pools, deploy])
     for (const [k, v] of Object.entries<unknown>(rec)) {
-      if (!live(v) || /^[A-Z0-9]+$/.test(k)) continue; // token keys are upper-case
+      if (!live(v) || /^[A-Z0-9]+$/.test(k) || PENDING.test(k)) continue; // token keys are upper-case
       if (ROLES.has(k)) roles[k] = v;
       else if (poolTag(k)) pls[k] = v;
       else contracts[k] = v;
@@ -167,7 +170,7 @@ export function venuesFromRecords(dexEvm: string): Record<number, Venue> {
     const contracts: Record<string, string> = {};
     for (const rec of [pools, deploy])
       for (const [k, v] of Object.entries(rec))
-        if (typeof v === 'string' && ADDR.test(v) && !ZERO.test(v) && !ROLES.has(k))
+        if (typeof v === 'string' && ADDR.test(v) && !ZERO.test(v) && !ROLES.has(k) && !PENDING.test(k))
           if (!(k in tokens) && !coreKeys.includes(k)) {
             if (contracts[k] && contracts[k].toLowerCase() !== v.toLowerCase())
               throw new Error(`gen-venues: ${id} records disagree on ${k}`);

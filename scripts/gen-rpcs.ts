@@ -29,6 +29,14 @@ export const TOP = 2;
  *  TOP so the wallet's network prompt keeps its two rows. */
 export const QUORUM_TOP = 3;
 const MIN_BATCH = 16;
+/** Hosts the generator never emits, per chain: an owner decision (Monad: the narrow sentio endpoints
+ *  were dropped from the browser set, commit a9ed22a0f). Applied to the wallet and quorum lists alike,
+ *  so a removal is made here, in the source of the output, not by hand-editing the generated file. */
+export const EXCLUDED_HOSTS: Readonly<Record<number, readonly string[]>> = {
+  143: ['monad-mainnet.rpc.sentio.xyz', 'rpc.sentio.xyz'],
+};
+const excluded = (chainId: number, url: string) =>
+  (EXCLUDED_HOSTS[chainId] ?? []).includes(new URL(url).hostname);
 
 type Row =
   | string
@@ -48,7 +56,9 @@ export function rpcsFromChains(
     // Browser-callable rows only (`"browser": true`: a page on btr.markets passed CORS against
     // them). A chain with none falls back to any row: its list is a wallet prompt, and an
     // extension does not do CORS.
-    const eligible = rows.filter((r) => typeof r === 'string' || !r.paid);
+    const eligible = rows.filter(
+      (r) => (typeof r === 'string' || !r.paid) && !excluded(Number(id), norm(typeof r === 'string' ? r : r.url)),
+    );
     const web = eligible.filter((r) => typeof r !== 'string' && r.browser);
     // One operator per pick (R4C-6): a second row of an operator already picked only fills a short list.
     // Within a tier, rows that BOTH declare `rps_total` (the operator's total budget) order by the

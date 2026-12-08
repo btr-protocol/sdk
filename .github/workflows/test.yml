@@ -51,6 +51,16 @@ jobs:
             echo "::warning title=Generated files differ from the commit::fetch-abis at the pinned dex-evm differs from the committed RPC/venue files"
           fi
       # Live Monad pool read (test/live-v14.test.ts) runs here, on the relay, not on a bare checkout.
+      - name: TEMP upload regenerated outputs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: regen-outputs
+          path: |
+            rpc-origins.txt
+            src/eth/rpcs.generated.ts
+            src/venues/deployments.generated.ts
+          if-no-files-found: error
       - run: bun test
         env:
           BTR_LIVE_TESTS: '1'
