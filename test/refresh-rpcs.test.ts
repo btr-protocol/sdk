@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  INCLUDED_AT,
   QUORUM_TOP,
   renderOrigins,
   render as renderRpcs,
@@ -9,6 +10,7 @@ import {
   sharedOperators,
   shortQuorums,
   unionRpcs,
+  withIncluded,
 } from '../scripts/gen-rpcs';
 import { servedChainIds } from '../scripts/gen-venues';
 import { norm, trusted, unusable } from '../scripts/lib/rpcUrl';
@@ -265,7 +267,7 @@ test('gen-rpcs: a key or an http URL in the list fails the run, never reaches th
 test('committed CHAIN_RPCS = chains.json', () => {
   if (!existsSync(SIBLING))
     throw new Error('refresh-rpcs.test.ts needs ../dex-evm/deployments (CI pins and clones it)');
-  const expected = rpcsFromChains(JSON.parse(readFileSync(SIBLING, 'utf8')));
+  const expected = withIncluded(rpcsFromChains(JSON.parse(readFileSync(SIBLING, 'utf8'))), 2);
   const served = servedChainIds(join(SIBLING, '..', '..'));
   for (const id of Object.keys(expected).map(Number)) if (!served.has(id)) delete expected[id];
   expect(CHAIN_RPCS).toEqual(expected);
@@ -279,6 +281,8 @@ test('served chains: the picks are browser rows taking a 16-call batch', () => {
     const picks = CHAIN_RPCS[chainId] ?? [];
     expect(picks.length).toBeGreaterThan(0);
     for (const url of picks) {
+      // Explicit includes (INCLUDED_AT) are not in the pinned list, so there is no row to check.
+      if (INCLUDED_AT[chainId]?.urls.includes(url)) continue;
       const row = (rpc[chainId] ?? []).find((r) => urlOf(r) === url);
       expect(row).toBeDefined();
       if (typeof row === 'object') {
@@ -311,7 +315,10 @@ test('the Monad quorum list has three endpoints (the front pins on the two that 
 
 test('committed CHAIN_QUORUM_RPCS = chains.json top 3', () => {
   if (!existsSync(SIBLING)) throw new Error('refresh-rpcs.test.ts needs ../dex-evm/deployments');
-  const expected = rpcsFromChains(JSON.parse(readFileSync(SIBLING, 'utf8')), QUORUM_TOP);
+  const expected = withIncluded(
+    rpcsFromChains(JSON.parse(readFileSync(SIBLING, 'utf8')), QUORUM_TOP),
+    QUORUM_TOP,
+  );
   const served = servedChainIds(join(SIBLING, '..', '..'));
   for (const id of Object.keys(expected).map(Number)) if (!served.has(id)) delete expected[id];
   expect(CHAIN_QUORUM_RPCS).toEqual(expected);
