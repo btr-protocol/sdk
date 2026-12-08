@@ -1,8 +1,10 @@
 # Changelog
 
-## 0.9.0 - Unreleased
+## 0.9.0 - 2026-12-08
 
 The SDK is the single gateway for every BTR API read, chain read and write (front, CLI, MCP).
+0.8.0 (below) was never tagged or published to npm or JSR, so 0.9.0 is the first registry release
+that carries its changes too.
 
 ### Added
 
@@ -37,6 +39,11 @@ The SDK is the single gateway for every BTR API read, chain read and write (fron
   `Asset.flags` in the v12 numbering. storageVersion 14 folds its v13 word with the pool-wide
   gates (`undefined` without them); above 14 is `undefined` (unknown layout); below 14 passes
   through, as the front's does. `FLAGS_V13` (`/abis`): the raw v14 bit numbering (dex-evm e3472d0f).
+
+- `OpTypeV14` (`/pool`): the v14 admin op ordinals (dex-evm e3472d0f, 0..22). The `OpType` export
+  is the v12 mirror and stops at `UPDATE_FEE_FLOOR` (16): `OPEN_GATES` (17), `UPDATE_FENCES`,
+  `RETIER`, `UPDATE_HOT_GATE`, `UPDATE_CLASS_PARAMS`, `UPDATE_LEG_GRACE` are v14 only. Use
+  `OpTypeV14` for any v14 pool op.
 
 ### Fixed
 
