@@ -57,4 +57,4 @@ jobs:
       - run: bun run lint
       # --allow-dirty: fetch-abis rewrites tracked generated files (see the report step above).
       - name: JSR publishability (dry run; the release job publishes)
-        run: bunx jsr publish --dry-run --allow-slow-types --allow-dirty
+        run: bunx jsr@0.16.1 publish --dry-run --allow-slow-types --allow-dirty
