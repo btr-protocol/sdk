@@ -41,6 +41,9 @@ jobs:
       - name: Release lockstep (package, jsr, server.json, CHANGELOG)
         run: bun scripts/check-release.ts
       - run: bun run typecheck
+      # typecheck runs fetch-abis, which rewrites these tracked outputs. They must equal the commit.
+      - name: Generated RPC and venue files match the generators
+        run: git --no-pager diff --exit-code -- rpc-origins.txt src/eth/rpcs.generated.ts src/venues/deployments.generated.ts
       # Live Monad pool read (test/live-v14.test.ts) runs here, on the relay, not on a bare checkout.
       - run: bun test
         env:
