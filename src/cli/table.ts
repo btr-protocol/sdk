@@ -123,14 +123,14 @@ export const TABLE: Cmd[] = [
   {
     name: 'metrics',
     description:
-      'Protocol KPIs and per-leg APR split (fee/hook/toll), deployed, TVL, volume (/v1/summary; --json = raw)',
+      'Protocol KPIs and per-leg APR split (fee/hook/toll), delegated, TVL, volume (/v1/summary; --json = raw)',
     kind: 'read',
     args: WINDOW,
     run: view('metrics'),
   },
   {
     name: 'risk',
-    description: 'Risk tiles: coverage, skew, oracle age, deployed, per leg',
+    description: 'Risk tiles: coverage, skew, oracle age, delegated, per leg',
     kind: 'read',
     args: WINDOW,
     run: view('risk'),

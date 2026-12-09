@@ -148,7 +148,7 @@ export async function metrics(a: Args): Promise<Res> {
         'HOOK APR',
         'TOLL APR',
         'VENUE',
-        'DEPLOYED',
+        'DELEGATED',
         'TVL',
         'VOLUME',
       ],
@@ -220,7 +220,7 @@ export async function risk(a: Args): Promise<Res> {
       'Oracle age (median)',
       `${secs(t.oracleAgeSec.p50)}  p95 ${secs(t.oracleAgeSec.p95)}  max ${secs(t.oracleAgeSec.max)}`,
     ],
-    ['Deployed', pct(t.deployedRatio)],
+    ['Delegated', pct(t.deployedRatio)],
     ['TVL', usd(t.tvlUsd)],
   ];
   const m = (s.risk ?? s.riskTotal)?.markout; // served by newer backs only
@@ -240,7 +240,7 @@ export async function risk(a: Args): Promise<Res> {
     pct(x.investedRatio, 0),
     usd(x.tvlUsd),
   ]);
-  text.push(...table(['LEG', 'COVERAGE', 'SKEW', 'ORACLE AGE', 'DEPLOYED', 'TVL'], rows));
+  text.push(...table(['LEG', 'COVERAGE', 'SKEW', 'ORACLE AGE', 'DELEGATED', 'TVL'], rows));
   return { data, text };
 }
 

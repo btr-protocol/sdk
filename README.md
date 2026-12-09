@@ -151,8 +151,8 @@ Text views by default, `--json` for raw data. Exit 0 ok, 1 failure, 2 usage. Liv
 | Command | Args | Output | Kind |
 |---|---|---|---|
 | `pools` | `[--window] [--address 0x..]` | Pool tree: APY, coverage, volume, TVL, LP position | read |
-| `metrics` | `[--window]` | Protocol KPIs, per-leg APR split, deployed, TVL | read |
-| `risk` | `[--window]` | Coverage, skew, oracle age, deployed per leg | read |
+| `metrics` | `[--window]` | Protocol KPIs, per-leg APR split, delegated, TVL | read |
+| `risk` | `[--window]` | Coverage, skew, oracle age, delegated per leg | read |
 | `flow` | `[--window]` | LP deposits/withdrawals per leg | read |
 | `keepers` | | Role Safes, quorum, drift, health, oracle age | read |
 | `quote` | `<in> <out> <amount> [--slippage-bps]` | Routed quote + server floor | read |
