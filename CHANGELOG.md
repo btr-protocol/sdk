@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- v15 pricing laws as exact bigint mirrors of dex-evm feat/v15-rc (`/pool`): `impactStep`
+  (`ImpactFloorLib.step`, asserted against all 32 contract vectors), `impactParams`,
+  `impactDecayed`, `impactSize`, `impactEdgeOut`; the push toll bump `bumpToll` / `legBump` /
+  `bumpBpsAt` / `entryOf` / `tollOf` (`TollBumpLib`); the swap-armed bump `swapBumpAdj` (C3 SB/SW,
+  spec D-047, pending the contract: a no-op while the fields read 0).
+- v15 detection from chain: layout tag 15 (`storageVersion() == 14`) reads as layout 14 with
+  `isV15Layout(info)`; `readBumpState` (S_BUMP_AT/LANES/CLS_E + LANE_CLS at one block, null before
+  v15); `LegV14.impactC3` (C3; bits 88.. cleared on a tag-14 pool).
+- CLI/MCP `impact <pool-tag> <SYMBOL>`: a leg's impact params, decayed D, live swap and push bumps.
+
 ## 0.9.0 - 2026-12-08
 
 The SDK is the single gateway for every BTR API read, chain read and write (front, CLI, MCP).

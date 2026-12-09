@@ -41,6 +41,7 @@ import {
   v14LegBase,
 } from './layout.v14.generated.js';
 import { STORAGE_V2, isLegacyLayout } from './storageVersion.js';
+import type { BumpState } from './tollBump.js';
 export { CLASS_ROWS_BIT, KNEE_BIT } from './flags.js';
 
 /** EIP-7528 native sentinel + Solidity address(0): both map to PoolStorage.wnative. */
@@ -86,7 +87,12 @@ const LAYOUT_TTL_MS = 10_000;
 /** ERC-1967 implementation slot; a PoolProxy mirrors it at `IMPL_COPY` (slot 127, v14). */
 const IMPL_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbcn;
 
-/** The storage layouts this SDK decodes. `14` is the v14 Design B layout. */
+/** `LayoutV14Lib.LAYOUT_TAG_V15`: a migrated v15 pool (impact floor, MEV toll bump). */
+export const LAYOUT_TAG_V15 = 15;
+/** v15 MEV toll bump slots (`LayoutV14Lib.S_BUMP_AT/S_BUMP_LANES/S_CLS_E`). */
+const V15_BUMP_SLOTS = [507n, 508n, 509n] as const;
+
+/** The storage layouts this SDK decodes. `14` is the v14 Design B layout (v15 included). */
 export type PoolLayout = 5 | 10 | 14;
 
 /** Detected layout of one pool. `layoutTag`, `closedGates` and `profile` are 0 off v14. v14 is
@@ -155,7 +161,8 @@ async function detectOnce(provider: Eip1193Provider, pool: Address): Promise<Poo
   ]);
   const w = poolWord!;
   const layoutTag = Number(bitsOf(w, ...V14_POOL.LAYOUT_TAG));
-  if (layoutTag !== LAYOUT_TAG_V14)
+  // v15 (`MigrateV15Lib` writes tag 15 last) keeps every v14 slot and `storageVersion() == 14`.
+  if (layoutTag !== LAYOUT_TAG_V14 && layoutTag !== LAYOUT_TAG_V15)
     throw new UnsupportedPoolLayout(pool, storageVersion, layoutTag);
   const profile = Number(bitsOf(w, ...V14_POOL.PROFILE));
   if (profile !== PROFILE_MONAD && profile !== PROFILE_STANDARD)
@@ -261,6 +268,24 @@ async function readPoolLayoutCached(
   const info = detectWithRetry(provider, pool);
   rememberLayout(provider, pool, info, now);
   return info;
+}
+
+/** A v15 (migrated) pool: per-leg impact floor in C3 and the MEV toll bump are live. */
+export const isV15Layout = (info: PoolLayoutInfo): boolean =>
+  info.layout === 14 && info.layoutTag === LAYOUT_TAG_V15;
+
+/** The v15 toll-bump state (`TollBumpLib` inputs) at one block, or null on a pre-v15 pool (no
+ *  bump: the v14 toll is the whole toll). Version read fresh from chain (`readPoolLayout`). */
+export async function readBumpState(
+  provider: Eip1193Provider,
+  pool: Address,
+): Promise<BumpState | null> {
+  if (!isV15Layout(await readPoolLayout(provider, pool))) return null;
+  const [at, lanes, entries, laneCls] = await readSlots(provider, pool, [
+    ...V15_BUMP_SLOTS,
+    V14_SLOTS.LANE_CLS,
+  ]);
+  return { at: at!, lanes: lanes!, entries: entries!, laneCls: laneCls! };
 }
 
 /** `Pool.storageVersion()` alone (layout detection still requires the v14 tag). */
@@ -684,6 +709,9 @@ export interface LegV14 {
   oracleBits: number;
   covBits: number;
   kneeBits: number;
+  /** Cold word C3: on v15 the impact floor state and params (`impactStep` input); on a v14 pool
+   *  bits 88.. are cleared (A = 0: the floor and the swap bump are no-ops). */
+  impactC3: bigint;
 }
 
 function decodeV14Leg(w: V14Words, token: Address, info: PoolLayoutInfo): LegV14 {
@@ -712,6 +740,8 @@ function decodeV14Leg(w: V14Words, token: Address, info: PoolLayoutInfo): LegV14
     oracleBits: Number((w.key >> 27n) & 0xffn),
     covBits: Number((w.key >> 87n) & 0xffffffffn),
     kneeBits: Number((w.key >> 119n) & 0xffffn),
+    // a tag-14 pool has no impact floor: never read C3 bits it does not own as params
+    impactC3: info.layoutTag === LAYOUT_TAG_V15 ? w.c3 : w.c3 & ((1n << 88n) - 1n),
   };
 }
 

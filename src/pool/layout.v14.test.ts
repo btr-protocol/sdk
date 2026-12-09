@@ -21,8 +21,11 @@ import {
   v14LegBase,
 } from './layout.v14.generated';
 import {
+  LAYOUT_TAG_V15,
   UnsupportedPoolLayout,
+  isV15Layout,
   mappingBase,
+  readBumpState,
   readClassHead,
   readCurve,
   readCustody,
@@ -198,8 +201,8 @@ describe('v14 layout detection', () => {
         UnsupportedPoolLayout,
       );
     }
-    // version 14 but the tag says 13 (or 0): never assume latest
-    for (const tag of [0, 13, 15]) {
+    // version 14 but the tag says 13, 16 (or 0): never assume latest (15 = v15, below)
+    for (const tag of [0, 13, 16]) {
       const slots = v14Slots();
       slots.set(V14_SLOTS.POOL_HOT, word(put(0n, 112, 32, tag)));
       await expect(readPoolLayout(providerWith(14, slots), POOL)).rejects.toBeInstanceOf(
@@ -427,5 +430,51 @@ describe('v14 slot constants', () => {
     expect(V14_SLOTS.CURVE_INDEX).toBe(496n);
     expect(V14_COLD.CURVE_ID).toEqual([0, 160, 16]);
     expect(V14_COLD.MAX_LIAB_WEIGHT_BPS).toEqual([3, 0, 16]);
+  });
+});
+
+describe('v15 (tag 15): impact C3 and bump state read from chain', () => {
+  /** The fixture migrated: tag 15, WETH armed in C3 (replay seed, D 5000, tD 1_765_000_000) and
+   *  live bump slots. `high` = the same C3 bits on a tag-14 pool. */
+  const C3_HIGH =
+    ((1000n | (40n << 16n) | (5n << 24n) | (2n << 32n) | (20_000n << 40n)) << 144n) |
+    (1_765_000_000n << 112n) |
+    (5000n << 88n);
+  const slotsAt = (tag: number) => {
+    const s = v14Slots();
+    let pool = BigInt(s.get(V14_SLOTS.POOL_HOT)!);
+    pool = (pool & ~(0xffffffffn << 112n)) | (BigInt(tag) << 112n);
+    s.set(V14_SLOTS.POOL_HOT, word(pool));
+    s.set(v14ColdRec(idxOf('WETH'))! + 3n, word(C3_HIGH | 100n));
+    s.set(507n, word(1_765_000_000n));
+    s.set(508n, word(1n << 7n));
+    s.set(509n, word(100n | (30n << 12n)));
+    return s;
+  };
+
+  test('tag 15 is a v14-layout pool flagged v15', async () => {
+    const info = await readPoolLayout(providerWith(14, slotsAt(15)), POOL);
+    expect(info).toMatchObject({ storageVersion: 14, layoutTag: LAYOUT_TAG_V15, layout: 14 });
+    expect(isV15Layout(info)).toBe(true);
+    expect(isV15Layout(await readPoolLayout(providerWith(14, v14Slots()), POOL))).toBe(false);
+  });
+
+  test('impactC3: whole word on v15, bits >= 88 cleared on v14', async () => {
+    const weth = tok(idxOf('WETH'));
+    const v15 = await readLegV14(providerWith(14, slotsAt(15)), POOL, weth);
+    expect(v15.impactC3).toBe(C3_HIGH | 100n);
+    expect(v15.maxLiabWeightBps).toBe(100);
+    const v14 = await readLegV14(providerWith(14, slotsAt(14)), POOL, weth);
+    expect(v14.impactC3).toBe(100n);
+  });
+
+  test('readBumpState: slots 507..509 + LANE_CLS on v15, null on v14', async () => {
+    expect(await readBumpState(providerWith(14, slotsAt(15)), POOL)).toEqual({
+      at: 1_765_000_000n,
+      lanes: 1n << 7n,
+      entries: 100n | (30n << 12n),
+      laneCls: BigInt(`0x${CLS[0]}`),
+    });
+    expect(await readBumpState(providerWith(14, slotsAt(14)), POOL)).toBeNull();
   });
 });
