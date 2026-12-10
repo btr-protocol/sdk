@@ -937,7 +937,8 @@ export async function rankRedeem(
       // `exitMu == 0`: the chain refuses this exit (dark cap off the band, or an own-dark leg hooked
       // or unhatched); the preview is the source of truth for every degraded case. A dust burn the
       // model already prices at 0 stays `no-route`.
-      if (raw === 0n && actual > 0) return { best: null, routes: [unfeasible(gated, 'exit-refused')] };
+      if (raw === 0n && actual > 0)
+        return { best: null, routes: [unfeasible(gated, 'exit-refused')] };
       if (raw != null) {
         // The lower of the two: either alone can run ahead of settlement (the preview arms no band
         // guard; the state model is float books).

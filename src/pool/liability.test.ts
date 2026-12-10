@@ -15,8 +15,8 @@ import {
   legCoverage,
   liabilitySwapEnabled,
   minLpAmountOut,
-  sameAssetExitRate,
   poolSolvency,
+  sameAssetExitRate,
 } from './liability';
 import {
   backendConvert,
