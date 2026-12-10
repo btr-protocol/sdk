@@ -189,6 +189,54 @@ describe('httpTransport resilience', () => {
     expect(n).toBe(1);
   });
 
+  test('a batch answered with one top-level error rejects every request', async () => {
+    useFetch(async (_url, init) => {
+      const body = jsonBody(init);
+      if (!Array.isArray(body) && body.method === 'eth_chainId') return ok(body);
+      return new Response(
+        JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'bad batch' } }),
+        { status: 200 },
+      );
+    });
+    const p = httpTransport('http://rpc', { retryDelay: 1 });
+    const rs = await Promise.allSettled([
+      p.request({ method: 'eth_getBalance', params: ['0x1'] }),
+      p.request({ method: 'eth_getBalance', params: ['0x2'] }),
+      p.request({ method: 'eth_getBalance', params: ['0x3'] }),
+    ]);
+    expect(rs.map((r) => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
+  });
+
+  test('a batch overload on one element is retried, every read resolves', async () => {
+    let n = 0;
+    useFetch(async (_url, init) => {
+      const body = jsonBody(init);
+      if (!Array.isArray(body)) return ok(body);
+      const first = n++ === 0;
+      return new Response(
+        JSON.stringify(
+          body.map((r, k) =>
+            first && k === 1
+              ? {
+                  jsonrpc: '2.0',
+                  id: r.id,
+                  error: { code: -32603, message: 'queue size exceeded' },
+                }
+              : { jsonrpc: '2.0', id: r.id, result: '0xok' },
+          ),
+        ),
+        { status: 200 },
+      );
+    });
+    const p = httpTransport('http://rpc', { retryDelay: 1 });
+    const rs = await Promise.all([
+      p.request({ method: 'eth_getBalance', params: ['0x1'] }),
+      p.request({ method: 'eth_getBalance', params: ['0x2'] }),
+    ]);
+    expect(rs).toEqual(['0xok', '0xok']);
+    expect(n).toBe(2);
+  });
+
   test('surfaces revert as RpcRevertError (not retried)', async () => {
     let n = 0;
     useFetch(async (_url, init) => {
