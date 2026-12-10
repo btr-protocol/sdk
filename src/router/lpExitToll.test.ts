@@ -294,7 +294,7 @@ const cTollRef = (amt: bigint, tw: bigint) => {
 
 describe('F4: raw-unit payout never above the chain integer law', () => {
   test('same-asset: toUnits(out) <= amt - _cToll(amt) over a share/index sweep', async () => {
-    // Short leg (R/L < 1) under a short pool: mu = min(c_leg, C), both non-dyadic.
+    // Short leg (R/L < 1) under a short pool: v14 mu = C whatever c_leg, non-dyadic.
     const R = 999_999_999_937n;
     const L = 1_000_000_000_000n;
     const p = pool({ audfRes: Number(R) / 1e6, audfLiab: Number(L) / 1e6 });
@@ -304,8 +304,7 @@ describe('F4: raw-unit payout never above the chain integer law', () => {
     const nav = 2_000_000_000_000n + R + 1_000_000_000_000n;
     const claim = 2_000_000_000_000n + L + 1_000_000_000_000n;
     const cap = (nav * WAD) / claim;
-    const cLeg = (R * WAD) / L;
-    const mu = cLeg < cap ? cLeg : cap;
+    const mu = cap;
     const rand = rng(7);
     let worst = 0n;
     for (let i = 0; i < 400; i++) {
@@ -409,10 +408,10 @@ function richPool(o: { res: number; liab: number }): NamedPool {
   };
 }
 /** `_quoteWithdrawSame` over raw words (`PoolLiquidityLib.sol:434,118-126,497-498`, `_cToll`). */
-const chainSame = (lp: bigint, idx: bigint, R: bigint, L: bigint, cap: bigint, tw: bigint) => {
+// v14 `ColdLPLib.exitMu`: the cap whatever c_leg (books kept for the call sites' clarity).
+const chainSame = (lp: bigint, idx: bigint, _R: bigint, _L: bigint, cap: bigint, tw: bigint) => {
   const face = (lp * idx) / WAD;
-  const cLeg = (R * WAD) / L;
-  const amt = (face * (cLeg < cap ? cLeg : cap)) / WAD;
+  const amt = (face * cap) / WAD;
   return amt - cTollRef(amt, tw);
 };
 
@@ -423,7 +422,7 @@ describe('F5: integer face and mu (mu ≫ 1): same-asset and transfer never abov
     const r = (
       await route(p, 'AUDF', 'AUDF', 999 / 1e6, { ...BE, liquidityIndexWad: () => Number(idx) })
     )[0];
-    // Chain: face floor(999.9009) = 999, mu = min(1e6, C = 1e6) → 999_000_000 raw.
+    // Chain: face floor(999.9009) = 999, mu = C = 1e6 → 999_000_000 raw.
     const chain = chainSame(999n, idx, 1_000_000_000n, 1_000n, 10n ** 24n, 0n);
     expect(chain).toBe(999_000_000n);
     expect(r.feasible).toBe(true);
@@ -487,7 +486,7 @@ describe('F5: integer face and mu (mu ≫ 1): same-asset and transfer never abov
     expect(r?.feasible).toBe(true);
     const lpBurn = toUnits(r?.steps[1].amountIn ?? 0, 6);
     expect(lpBurn).toBeGreaterThan(0n);
-    // Chain law on the post-move books over the burned shares: mu = min(c_leg, C), raw books.
+    // Chain law on the post-move books over the burned shares: mu = C (v14), raw books.
     const ps = post!.postState;
     const a = ps.legs.AUDF;
     const raw = (v: number) => BigInt(Math.round(v * 1e6));

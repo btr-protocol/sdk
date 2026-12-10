@@ -673,8 +673,8 @@ function exitFaceRaw(lpShares: number, indexWad: number, d: number): bigint {
   return (lp * idx) / WAD_N;
 }
 
-/** `_quoteWithdrawSame` gross in raw units: `floor(face · exitMu(R, L, cap) / WAD)`, `exitMu =
- *  min(floor(R·WAD/L), cap)` (`PoolLiquidityLib.sol:118-126, 497-498`). The float books round toward
+/** v14 `ColdLP._quoteSame` gross in raw units: `floor(face · exitMu / WAD)`, `exitMu = cap`, or
+ *  `floor(R·WAD/L)` when the cap is unbounded (`ColdLPLib.exitMu`, healthy pool). The float books round toward
  *  the pool (R floored, L ceiled, cap shaved), so `mu` is never above the chain's; with `mu ≫ 1`
  *  a float face would overquote by up to `mu` raw units per unit of face fraction. */
 function sameAssetGrossRaw(
@@ -688,7 +688,7 @@ function sameAssetGrossRaw(
   const capWad = Number.isFinite(cap) ? BigInt(Math.floor(cap * SLACK * 1e18)) : null;
   const L = liabilities > 0 ? ceilRaw(liabilities, d) : 0n;
   const cLeg = L > 0n ? (floorRaw(reserves, d) * WAD_N) / L : null;
-  const mu = cLeg === null ? capWad : capWad === null ? cLeg : minBig(cLeg, capWad);
+  const mu = capWad ?? cLeg;
   if (mu === null) return 0n;
   return (faceRaw * mu) / WAD_N;
 }
@@ -897,7 +897,7 @@ export async function rankRedeem(
     if (!modelless && tw != null && tw >= BigInt(WAD))
       return { best: null, routes: [unfeasible(gated, 'toll-exceeds-payout')] };
     const slip = opts.slippageFrac;
-    // `exitMu`: in-kind at `min(c_leg, cap)`, net of the C toll (`_quoteWithdrawSame`).
+    // `exitMu`: in-kind at `cap` whatever `c_leg`, net of the C toll (`ColdLP._quoteSame`).
     const cap = modelless ? 0 : poolExitCap(holder.state);
     const face = (lpFaceIn * (leg.indexWad ?? WAD)) / WAD;
     if (!(face > 0) || face > leg.liabilities)

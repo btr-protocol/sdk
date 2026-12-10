@@ -141,11 +141,12 @@ export function poolExitCap(state: PoolState): number {
   return exitCap(nav, claim, dark);
 }
 
-/** `PoolLiquidityLib.exitMu` in face units: the SAME-ASSET payout `face · min(c_leg, cap)`.
- *  `cap` is the pool rate (`exitCap`); `c_leg = R/L` is the in-kind DELIVERY bound, not a fence -
- *  the full `face · C` claim stays reachable through a cross exit. A leg with no book pays `cap`. */
+/** v14 `ColdLPLib.exitMu` in face units: the SAME-ASSET payout `face · cap` whatever `c_leg`
+ *  (`cap` = the pool rate, `exitCap`). `c_leg = R/L` bounds only the unbounded-cap case; reserves
+ *  bound delivery separately (all or nothing above the floor, `liquidFloor`). The degraded pool's
+ *  `min(c_leg, C_lower)` on a hatched own-dark leg is not modelled: those routes read the preview. */
 export function exitValue(face: number, cLeg: number, cap: number): number {
-  return face * Math.min(cLeg, cap);
+  return face * (Number.isFinite(cap) ? cap : cLeg);
 }
 
 /** `c_leg = R/L`; a leg with no liabilities is unbounded (exitMu returns the cap there). */

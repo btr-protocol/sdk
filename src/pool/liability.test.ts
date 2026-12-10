@@ -90,17 +90,19 @@ describe('the one off-chain replica of pool-level settlement', () => {
     expect(poolSolvency(stateAt(1_000, 0, 500, 0))).toBeNull();
   });
 
-  test('exitValue = face · min(c_leg, cap) for C < 1, C == 1 and C > 1', () => {
-    // C < 1 binds a leg that is covered on its own books.
+  test('exitValue = face · cap whatever c_leg (v14), for C < 1, C == 1 and C > 1', () => {
+    // C < 1 on a leg that is covered on its own books.
     expect(exitValue(1_000, legCoverage(1_200, 1_000), 0.9)).toBeCloseTo(900, 9);
     // C == 1 on a covered leg pays face.
     expect(exitValue(1_000, legCoverage(1_000, 1_000), 1)).toBe(1_000);
-    // C > 1: in-kind delivery is still bounded by the leg's own coverage…
-    expect(exitValue(1_000, legCoverage(800, 1_000), 1.1)).toBeCloseTo(800, 9);
-    // …and a leg holding more than face·C pays face·C, the claim.
+    // A short leg (c_leg 0.8) still pays face·C; reserves bound delivery, not the rate.
+    expect(exitValue(1_000, legCoverage(800, 1_000), 1.1)).toBeCloseTo(1_100, 9);
+    expect(exitValue(1_000, legCoverage(800, 1_000), 0.95)).toBeCloseTo(950, 9);
     expect(exitValue(1_000, legCoverage(2_000, 1_000), 1.1)).toBeCloseTo(1_100, 9);
     // No liabilities: `exitMu` returns the cap.
     expect(exitValue(1_000, legCoverage(5, 0), 0.95)).toBeCloseTo(950, 9);
+    // Unbounded cap: the leg's own c.
+    expect(exitValue(1_000, 0.8, Number.POSITIVE_INFINITY)).toBeCloseTo(800, 9);
   });
 
   test('the degraded cap is the sweep lower bound min(C_usable, min dark c_k)', () => {
