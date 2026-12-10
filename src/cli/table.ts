@@ -79,6 +79,7 @@ const view =
       | 'quote'
       | 'depth'
       | 'lpPreview'
+      | 'impact'
       | 'debtSwapQuote'
       | 'buildSwap'
       | 'buildApprove'
@@ -171,6 +172,13 @@ export const TABLE: Cmd[] = [
     kind: 'read',
     pos: ['pool', 'symbol', 'lp-raw'],
     run: view('lpPreview'),
+  },
+  {
+    name: 'impact',
+    description: 'v15 impact floor + toll bump state of a leg: params, D, live bumps (chain read)',
+    kind: 'read',
+    pos: ['pool', 'symbol'],
+    run: view('impact'),
   },
   {
     name: 'debt-swap-quote',

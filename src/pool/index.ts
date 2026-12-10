@@ -268,12 +268,31 @@ export type {
   RiskConfig,
 } from './storage.js';
 export {
+  LAYOUT_TAG_V15,
   UnsupportedPoolLayout,
+  isV15Layout,
+  readBumpState,
   readPoolGates,
   readPoolLayout,
   readPoolVersion,
   readLegV14,
 } from './storage.js';
+export type { ImpactParams } from './impactFloor.js';
+export {
+  C3_IMP_AL,
+  IMPACT_MAX_KB,
+  IMPACT_Q,
+  impactBump,
+  impactDecayed,
+  impactDisp,
+  impactEdgeOut,
+  impactParams,
+  impactSize,
+  impactStep,
+  swapBumpAdj,
+} from './impactFloor.js';
+export type { BumpLeg, BumpState } from './tollBump.js';
+export { bumpBpsAt, bumpToll, entryOf, legBump, tollOf } from './tollBump.js';
 export type { CovTerms, KneeTerms } from './cov.js';
 export { decodeCovBits, decodeKneeBits, kappaBps } from './cov.js';
 export type { PoolGates } from './flags.js';

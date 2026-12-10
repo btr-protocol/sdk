@@ -776,6 +776,59 @@ export async function lpPreview(a: Args): Promise<Res> {
   return { data: view, text: Object.entries(view).map(([k, v]) => `${k.padEnd(8)}${v}`) };
 }
 
+/** `btr impact <pool-tag> <SYMBOL>`: a leg's v15 impact floor and toll bump state as the pool
+ *  prices it now (chain read; version from chain, `v15: false` on a pre-v15 pool). */
+export async function impact(a: Args): Promise<Res> {
+  const [tag, sym] = a.pos;
+  if (!tag || !sym) throw new Error('usage: btr impact <pool-tag> <SYMBOL>');
+  const t = await resolve(a, sym, tag);
+  const prov = rpcProvider(a.chain, a.o);
+  const pool = t.pool.address as `0x${string}`;
+  const [S, I, B] = await Promise.all([
+    import('../pool/storage.js'),
+    import('../pool/impactFloor.js'),
+    import('../pool/tollBump.js'),
+  ]);
+  const info = await S.readPoolLayout(prov, pool);
+  const head = { pool: t.pool.tag, token: sym.toUpperCase(), layoutTag: info.layoutTag };
+  if (!S.isV15Layout(info)) {
+    const view = { ...head, v15: false };
+    return { data: view, text: Object.entries(view).map(([k, v]) => `${k.padEnd(12)}${v}`) };
+  }
+  const [leg, marks, bump, blk] = await Promise.all([
+    S.readLegV14(prov, pool, t.address as `0x${string}`),
+    S.readMarks(prov, pool, t.address as `0x${string}`),
+    S.readBumpState(prov, pool),
+    prov.request({ method: 'eth_getBlockByNumber', params: ['latest', false] }) as Promise<{
+      timestamp: string;
+    }>,
+  ]);
+  const now = BigInt(blk.timestamp);
+  const p = I.impactParams(leg.impactC3);
+  const { m, neg } = I.impactDecayed(leg.impactC3, now);
+  const disp = I.impactDisp(
+    BigInt(marks.primary.sigmaPbps),
+    BigInt(leg.vegaBps),
+    BigInt(leg.minDispersionPbps),
+  );
+  const push = (out: boolean) => (bump ? B.legBump(bump, leg, out, now).b.toString() : '0');
+  const view = {
+    ...head,
+    v15: true,
+    armed: p.a !== 0,
+    params: `A ${p.a} LAM ${p.lam} CAP ${p.cap} H ${p.h} DZ ${p.dz} KB ${p.kb} SW ${p.sw} UA ${p.ua}`,
+    dPpm: (neg ? -m : m).toString(),
+    tD: ((leg.impactC3 >> I.C3_IMP_TD) & 0xffffffffn).toString(),
+    now: now.toString(),
+    armLag: ((leg.impactC3 >> I.C3_IMP_AL) & 0xffn).toString(),
+    dispPbps: disp.toString(),
+    swapBumpPbps: String(I.swapBumpAdj(I.IMPACT_Q, leg.impactC3, now, disp)),
+    pushBumpBpsOut: push(true),
+    pushBumpBpsIn: push(false),
+  };
+  return { data: view, text: Object.entries(view).map(([k, v]) => `${k.padEnd(15)}${v}`) };
+}
+
 /** `btr depth <IN> <OUT> --amounts 1,10,100`: chain-mode quote at each size (one `/v1/chain/quote`). */
 export async function depth(a: Args): Promise<Res> {
   const [si, so] = a.pos;
