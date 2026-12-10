@@ -1,0 +1,71 @@
+{
+  "_doc": "v14 previewWithdraw on the Monad core pool (read-only eth_call); scripts/gen-exit-vectors.ts",
+  "chainId": 143,
+  "pool": "0xbbbbbbbd7060b1CED79c381eAD40d73FcB9Ae0C6",
+  "block": 129710560,
+  "cWad": "0",
+  "ok": false,
+  "tollWad": "0",
+  "vectors": [
+    {
+      "symbol": "USDC",
+      "decimals": 6,
+      "reserves": "76271485913",
+      "liabilities": "89753174453",
+      "indexWad": "1012028708948592765",
+      "priced": true,
+      "invested": "59224378372",
+      "lp": "1000000000",
+      "amountOut": "967664451",
+      "haircut": "41803030"
+    },
+    {
+      "symbol": "AUSD",
+      "decimals": 6,
+      "reserves": "6080263497",
+      "liabilities": "8506766311",
+      "indexWad": "1008120007724533503",
+      "priced": true,
+      "invested": "3638266460",
+      "lp": "1000000000",
+      "amountOut": "963927095",
+      "haircut": "41641577"
+    },
+    {
+      "symbol": "USDT0",
+      "decimals": 6,
+      "reserves": "5579889754",
+      "liabilities": "6141978408",
+      "indexWad": "1008080159528418485",
+      "priced": true,
+      "invested": "1537512968",
+      "lp": "1000000000",
+      "amountOut": "963888994",
+      "haircut": "41639931"
+    },
+    {
+      "symbol": "WETH",
+      "decimals": 18,
+      "reserves": "11811851536336630472",
+      "liabilities": "10313790125076912052",
+      "indexWad": "1032055185496344494",
+      "priced": true,
+      "invested": "4988309037127538653",
+      "lp": "1000000000000000000",
+      "amountOut": "986813029056267591",
+      "haircut": "42630246978022197"
+    },
+    {
+      "symbol": "WMON",
+      "decimals": 18,
+      "reserves": "1506903464990297470091882",
+      "liabilities": "1514828334909211369173016",
+      "indexWad": "1028729319512931798",
+      "priced": true,
+      "invested": "599197482079058511904264",
+      "lp": "10000000000000000000000",
+      "amountOut": "9836329589093904423674",
+      "haircut": "424928681921964182246"
+    }
+  ]
+}
