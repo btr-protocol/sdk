@@ -614,8 +614,9 @@ export function buildSwapExecCalls(legs: ExecLeg[], opts: BuildOpts): ExecCall[]
   }));
 }
 
-/** Approvals before the swaps that spend them. One shared deadline for the whole thing: correct for a single atomic batch (one wallet prompt), but
- *  see `buildApprovalCalls`/`buildSwapExecCalls` for a non-atomic, multi-tx flow. */
+/** Approvals before the swaps that spend them. One shared deadline for the whole thing: correct
+ *  for a single atomic batch (one wallet prompt), but see `buildApprovalCalls`/`buildSwapExecCalls`
+ *  for a non-atomic, multi-tx flow. */
 export function buildSwapCalls(legs: ExecLeg[], opts: BuildOpts): ExecCall[] {
   return [...buildApprovalCalls(legs, opts), ...buildSwapExecCalls(legs, opts)];
 }

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 - 2026-12-10
+
+Major under the 1.0.0 rules: type fields are removed and `buildSwapCalls` returns different calls
+for native MON. The deprecated v12-numbered exports and `FLAGS_V13` are still exported; their
+removal moves to a later major.
 
 ### Changed
 
@@ -13,6 +17,8 @@
   MON goes to the pool as `SC.NATIVE` with `value = amountIn`, and native output is paid by the
   pool. No wrap, approval or `withdraw(minOut)` calls, and no WMON residue. The Router path is
   unchanged (ERC-20 only).
+  A `recipient` contract without a payable `receive`/`fallback` (some smart wallets) now reverts
+  on native output; send WMON out instead for such recipients.
 
 ## 1.0.0 - 2026-12-10
 
