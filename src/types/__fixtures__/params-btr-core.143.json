@@ -1,0 +1,1467 @@
+{
+  "ageMs": 141257,
+  "ageSecs": 141,
+  "asOf": 1796930200644,
+  "behind": false,
+  "block": 129662348,
+  "chainId": 143,
+  "fit": {
+    "ageS": 3310805,
+    "maxAgeS": 1209600,
+    "stale": true
+  },
+  "legs": {
+    "AUSD": {
+      "anchor": "USDC",
+      "classRows": {
+        "1": {
+          "kappaCovBps": 2,
+          "minFeePbps": 10,
+          "pack": 163842,
+          "refBandBps": null
+        }
+      },
+      "covBits": 539947013,
+      "covFlatBps": 3500,
+      "covMaxBps": 25000,
+      "covMinBps": 1000,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 100,
+        "id": 1,
+        "preset": "bell_100",
+        "segments": 3,
+        "wall": false,
+        "words": [
+          "0x00006413880000000000000000000000000000000000000000000021ee052203",
+          "0x0000000187d85ca3fffffffd18f414da000000094360cb2bffffffe8b7891800",
+          "0x000000000000000000000000000000000000000000000000ffffffffa1f4290d",
+          "0x0000000acd741acaffffffefcbd1d78500000024eb651221fffffff03daa7db5",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07a7cd90000000000000026",
+          "0x000000000fa900f90000000083c9dede0000000694a2aefc0000000fc255824b",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07aa152000000005e0bd6e2"
+        ]
+      },
+      "depositCap": 14000.0,
+      "family": 1,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": false,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": true,
+        "raw": 6904,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 3638.26646,
+          "deployedRatio": 0.5983731563270439,
+          "idle": null,
+          "liquid": 2441.997037,
+          "liquidRatio": 0.40162684367295604,
+          "maxDeployed": 10000.0,
+          "nav": 3640.512823,
+          "reserves": 6080.263497,
+          "tMin": 594.690747,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 3760,
+          "lMinBps": 600,
+          "maxDeployed": "10000000000",
+          "t0": "15500000000",
+          "tMin": "594690747",
+          "wBps": 2500
+        },
+        "lastSync": 1796487505,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [
+          {
+            "claimable": 700.2344265075851,
+            "decimals": 18,
+            "pending": 4.519036174229289,
+            "symbol": "WMON",
+            "token": "0x561ad6156d0106e7a59ee788759df7b7ec679bd0",
+            "unclaimed": 704.7534626818143
+          }
+        ],
+        "target": "0xbbbbbbbf9e5fccebe6db57d0ef25b04225aca99a",
+        "venue": {
+          "kind": "aaveV3",
+          "market": "0x69a5f9ad4f96ebf0a0c792dd42a01cc5c0102fef",
+          "name": "Aave V3",
+          "position": "0xdebfedf35faed5d1664e553545e144c02227a2ec",
+          "supplyApr": 0.032666341096950297
+        }
+      },
+      "hooked": true,
+      "kappaBps": 2,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 8,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 712,
+      "minDispBps": 0.01,
+      "minFeeBps": 0.1,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 1,
+        "feedId": "0x0000000000000000000000000000000000000000000000000601f56484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 7,
+        "maxDevBps": 15,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 1.0,
+        "ttlSecs": 1020
+      },
+      "token": "0x00000000efe302beaa2b3e6e1b18d08d69a9012a",
+      "vegaBps": 5000
+    },
+    "CBBTC": {
+      "anchor": "USDC",
+      "classRows": {
+        "2": {
+          "kappaCovBps": 56,
+          "minFeePbps": 150,
+          "pack": 2457656,
+          "refBandBps": null
+        }
+      },
+      "covBits": 1228840962,
+      "covFlatBps": 1000,
+      "covMaxBps": 25000,
+      "covMinBps": 400,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 500,
+        "id": 6,
+        "preset": "asym3",
+        "segments": 6,
+        "wall": false,
+        "words": [
+          "0x0001f41388000000000000000000000000000000001e0613b61388136a135406",
+          "0x000000ff78a1ee66fffffebe0d73d0f5000001f065fe7d5ffffffea2c10a6170",
+          "0x000000000000000000000000000000000000000000000000ffffffacc2b7618e",
+          "0xffffffffffff8db7ffffffffffb8c81300000001457d712ffffffffd6fd5ffb8",
+          "0x0000000000000000fffffffffffffffffff3d56a538d51c1fffffffffb3f1b0c",
+          "0xffffffffcfc83678ffffffffca70287400000001a127f05dfffffffeb04ae1bd",
+          "0x0000000000000000fffffffffffffffffff3d53fd55e1970000000001445b54e",
+          "0x0000000076808d19ffffffff4bf292f50000000179eac7b5fffffffffff0e654",
+          "0x0000000000000000fffffffffffffffffff3d52de7dd0fe9ffffffffe26300c4",
+          "0x000000243c9b1ff9ffffffe35d63dbe2000000392311b94d000000011eb1cedb",
+          "0x0000000000000000fffffffffffffffffff3d54952c5b168fffffff7e5f33258",
+          "0x0000000294369422000000182c6a3fcc00000042c394151100000039c1b5b65b",
+          "0x0000000000000000fffffffffffffffffff4f1ba3c987534000000c5f90aff36"
+        ]
+      },
+      "depositCap": 20000.0,
+      "family": 2,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": true,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": false,
+        "raw": 2801,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": null,
+      "hooked": false,
+      "kappaBps": 56,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 48,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 1324,
+      "minDispBps": 0.01,
+      "minFeeBps": 1.5,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 0,
+        "feedId": "0x000000000000000000000000000000000000000000000000060f3d6484500000",
+        "gate": "stale",
+        "halted": false,
+        "lane": 2,
+        "maxDevBps": 29,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 5.0,
+        "ttlSecs": 345
+      },
+      "token": "0xd18b7ec58cdf4876f6afebd3ed1730e4ce10414b",
+      "vegaBps": 500
+    },
+    "GHO": {
+      "anchor": "USDC",
+      "classRows": {
+        "1": {
+          "kappaCovBps": 2,
+          "minFeePbps": 10,
+          "pack": 163842,
+          "refBandBps": null
+        }
+      },
+      "covBits": 539947017,
+      "covFlatBps": 3500,
+      "covMaxBps": 25000,
+      "covMinBps": 1800,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 100,
+        "id": 1,
+        "preset": "bell_100",
+        "segments": 3,
+        "wall": false,
+        "words": [
+          "0x00006413880000000000000000000000000000000000000000000021ee052203",
+          "0x0000000187d85ca3fffffffd18f414da000000094360cb2bffffffe8b7891800",
+          "0x000000000000000000000000000000000000000000000000ffffffffa1f4290d",
+          "0x0000000acd741acaffffffefcbd1d78500000024eb651221fffffff03daa7db5",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07a7cd90000000000000026",
+          "0x000000000fa900f90000000083c9dede0000000694a2aefc0000000fc255824b",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07aa152000000005e0bd6e2"
+        ]
+      },
+      "depositCap": 12000.0,
+      "family": 1,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": false,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": true,
+        "raw": 6904,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 3962.3246737920585,
+          "deployedRatio": 0.5365130334434277,
+          "idle": null,
+          "liquid": 3423.003224695729,
+          "liquidRatio": 0.4634869665565722,
+          "maxDeployed": 10000.0,
+          "nav": 3964.507829294803,
+          "reserves": 7385.327898487788,
+          "tMin": 594.690747,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 3760,
+          "lMinBps": 600,
+          "maxDeployed": "10000000000000000000000",
+          "t0": "15500000000000000000000",
+          "tMin": "594690747000000000000",
+          "wBps": 2500
+        },
+        "lastSync": 1796488990,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [
+          {
+            "claimable": 486.6938163705634,
+            "decimals": 18,
+            "pending": 4.37505943298194,
+            "symbol": "WMON",
+            "token": "0x561ad6156d0106e7a59ee788759df7b7ec679bd0",
+            "unclaimed": 491.0688758035453
+          }
+        ],
+        "target": "0xbbbbbbbfa7fd15f6179a0c88b4fb7ae7ba29f017",
+        "venue": {
+          "kind": "aaveV3",
+          "market": "0x69a5f9ad4f96ebf0a0c792dd42a01cc5c0102fef",
+          "name": "Aave V3",
+          "position": "0x4586face17b0e3d4d51ecabb4b4ebc2354b61b0d",
+          "supplyApr": 0.03606856336319864
+        }
+      },
+      "hooked": true,
+      "kappaBps": 2,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 8,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 803,
+      "minDispBps": 0.01,
+      "minFeeBps": 0.1,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 1,
+        "feedId": "0x0000000000000000000000000000000000000000000000000600c96484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 8,
+        "maxDevBps": 15,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 1.0,
+        "ttlSecs": 1020
+      },
+      "token": "0xfc421ad3c883bf9e7c4f42de845c4e4405799e73",
+      "vegaBps": 5000
+    },
+    "MUSD": {
+      "anchor": "USDC",
+      "classRows": {
+        "1": {
+          "kappaCovBps": 2,
+          "minFeePbps": 10,
+          "pack": 163842,
+          "refBandBps": null
+        }
+      },
+      "covBits": 539947013,
+      "covFlatBps": 3500,
+      "covMaxBps": 25000,
+      "covMinBps": 1000,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 100,
+        "id": 1,
+        "preset": "bell_100",
+        "segments": 3,
+        "wall": false,
+        "words": [
+          "0x00006413880000000000000000000000000000000000000000000021ee052203",
+          "0x0000000187d85ca3fffffffd18f414da000000094360cb2bffffffe8b7891800",
+          "0x000000000000000000000000000000000000000000000000ffffffffa1f4290d",
+          "0x0000000acd741acaffffffefcbd1d78500000024eb651221fffffff03daa7db5",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07a7cd90000000000000026",
+          "0x000000000fa900f90000000083c9dede0000000694a2aefc0000000fc255824b",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07aa152000000005e0bd6e2"
+        ]
+      },
+      "depositCap": 10000.0,
+      "family": 1,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": false,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": true,
+        "raw": 6904,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 1762.034903,
+          "deployedRatio": 0.5169425843321183,
+          "idle": null,
+          "liquid": 1646.534939,
+          "liquidRatio": 0.48305741566788174,
+          "maxDeployed": 10000.0,
+          "nav": 1762.927689,
+          "reserves": 3408.569842,
+          "tMin": 594.690747,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 3760,
+          "lMinBps": 600,
+          "maxDeployed": "10000000000",
+          "t0": "15500000000",
+          "tMin": "594690747",
+          "wBps": 2500
+        },
+        "lastSync": 1796488047,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [
+          {
+            "claimable": 222.93231778846499,
+            "decimals": 18,
+            "pending": 1.5583007412675192,
+            "symbol": "WMON",
+            "token": "0x561ad6156d0106e7a59ee788759df7b7ec679bd0",
+            "unclaimed": 224.4906185297325
+          }
+        ],
+        "target": "0xbbbbbbbf80dd41eadccfbac4bb42a20786c19ebf",
+        "venue": {
+          "kind": "aaveV3",
+          "market": "0x69a5f9ad4f96ebf0a0c792dd42a01cc5c0102fef",
+          "name": "Aave V3",
+          "position": "0xdbb2e1b6bc94328df2662a1796ab6a23fcde3199",
+          "supplyApr": 0.0401916047661643
+        }
+      },
+      "hooked": true,
+      "kappaBps": 2,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 8,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 641,
+      "minDispBps": 0.01,
+      "minFeeBps": 0.1,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 1,
+        "feedId": "0x000000000000000000000000000000000000000000000000065e256484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 6,
+        "maxDevBps": 15,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 1.0,
+        "ttlSecs": 1020
+      },
+      "token": "0xaca92e438df0b2401ff60da7e4337b687a2435da",
+      "vegaBps": 5000
+    },
+    "SYRUPUSDC": {
+      "anchor": "USDC",
+      "classRows": {},
+      "covBits": 1352263561,
+      "covFlatBps": 3000,
+      "covMaxBps": 20000,
+      "covMinBps": 1800,
+      "covTargetBps": 10150,
+      "curve": {
+        "dispRefBps": 100,
+        "id": 1,
+        "preset": "bell_100",
+        "segments": 3,
+        "wall": false,
+        "words": [
+          "0x00006413880000000000000000000000000000000000000000000021ee052203",
+          "0x0000000187d85ca3fffffffd18f414da000000094360cb2bffffffe8b7891800",
+          "0x000000000000000000000000000000000000000000000000ffffffffa1f4290d",
+          "0x0000000acd741acaffffffefcbd1d78500000024eb651221fffffff03daa7db5",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07a7cd90000000000000026",
+          "0x000000000fa900f90000000083c9dede0000000694a2aefc0000000fc255824b",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07aa152000000005e0bd6e2"
+        ]
+      },
+      "depositCap": 10000.0,
+      "family": 0,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": false,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": false,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": true,
+        "raw": 2680,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 1838.19685,
+          "deployedRatio": 0.5482598388263694,
+          "idle": null,
+          "liquid": 1514.587213,
+          "liquidRatio": 0.4517401611736306,
+          "maxDeployed": 840336.134454,
+          "nav": 1838.19685,
+          "reserves": 3352.784063,
+          "tMin": 499.740124,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 3760,
+          "lMinBps": 600,
+          "maxDeployed": "840336134454",
+          "t0": "13025210084",
+          "tMin": "499740124",
+          "wBps": 2500
+        },
+        "lastSync": 1796263447,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [
+          {
+            "claimable": 0.301205,
+            "decimals": 6,
+            "pending": 0.00327,
+            "symbol": "syrupUSDC",
+            "token": "0xbcb741d432d56b07f4ccc2e9a8fe044eb6b4b3f6",
+            "unclaimed": 0.304475
+          },
+          {
+            "claimable": 116.37252064777857,
+            "decimals": 18,
+            "pending": 0.9064205898041389,
+            "symbol": "WMON",
+            "token": "0x561ad6156d0106e7a59ee788759df7b7ec679bd0",
+            "unclaimed": 117.27894123758271
+          }
+        ],
+        "target": "0xbbbbbbb2860e994af6ca63ce2c2bac78d6e485aa",
+        "venue": {
+          "kind": "aaveV3",
+          "market": "0x69a5f9ad4f96ebf0a0c792dd42a01cc5c0102fef",
+          "name": "Aave V3",
+          "position": "0xbc2a1fa0069e59e2552ab40889520c7b0d413d9b",
+          "supplyApr": 0.0
+        }
+      },
+      "hooked": true,
+      "kappaBps": 10,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 64,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 641,
+      "minDispBps": 2.0,
+      "minFeeBps": 1.0,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 0,
+        "feedId": "0x000000000000000000000000000000000000000000000000065b696484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 12,
+        "maxDevBps": 15,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 2.0,
+        "ttlSecs": 1020
+      },
+      "token": "0xab6e5a0c3799d020c790d34f7b2c02639e238af7",
+      "vegaBps": 5000
+    },
+    "USDAT": {
+      "anchor": "USDC",
+      "classRows": {
+        "1": {
+          "kappaCovBps": 2,
+          "minFeePbps": 10,
+          "pack": 163842,
+          "refBandBps": null
+        }
+      },
+      "covBits": 539947013,
+      "covFlatBps": 3500,
+      "covMaxBps": 25000,
+      "covMinBps": 1000,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 100,
+        "id": 1,
+        "preset": "bell_100",
+        "segments": 3,
+        "wall": false,
+        "words": [
+          "0x00006413880000000000000000000000000000000000000000000021ee052203",
+          "0x0000000187d85ca3fffffffd18f414da000000094360cb2bffffffe8b7891800",
+          "0x000000000000000000000000000000000000000000000000ffffffffa1f4290d",
+          "0x0000000acd741acaffffffefcbd1d78500000024eb651221fffffff03daa7db5",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07a7cd90000000000000026",
+          "0x000000000fa900f90000000083c9dede0000000694a2aefc0000000fc255824b",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07aa152000000005e0bd6e2"
+        ]
+      },
+      "depositCap": 10000.0,
+      "family": 1,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": false,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": true,
+        "raw": 6904,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 1490.508438,
+          "deployedRatio": 0.19219675503252284,
+          "idle": null,
+          "liquid": 6264.609164,
+          "liquidRatio": 0.8078032449674771,
+          "maxDeployed": 1000000.0,
+          "nav": 1491.276801,
+          "reserves": 7755.117602,
+          "tMin": 594.690747,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 3760,
+          "lMinBps": 600,
+          "maxDeployed": "1000000000000",
+          "t0": "15500000000",
+          "tMin": "594690747",
+          "wBps": 2500
+        },
+        "lastSync": 1796507459,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [],
+        "target": "0xbbbbbbb347517f2476c24852bed79fc805726c76",
+        "venue": null
+      },
+      "hooked": true,
+      "kappaBps": 2,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 8,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 641,
+      "minDispBps": 0.01,
+      "minFeeBps": 0.1,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 1,
+        "feedId": "0x000000000000000000000000000000000000000000000000065fb56484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 11,
+        "maxDevBps": 15,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 2.0,
+        "ttlSecs": 1020
+      },
+      "token": "0x0bb150dfa86ea5d7742f07fefcd8e8eda81d64ef",
+      "vegaBps": 5000
+    },
+    "USDC": {
+      "anchor": null,
+      "classRows": {
+        "1": {
+          "kappaCovBps": 2,
+          "minFeePbps": 10,
+          "pack": 163842,
+          "refBandBps": null
+        }
+      },
+      "covBits": 539947014,
+      "covFlatBps": 3500,
+      "covMaxBps": 25000,
+      "covMinBps": 1200,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 100,
+        "id": 1,
+        "preset": "bell_100",
+        "segments": 3,
+        "wall": false,
+        "words": [
+          "0x00006413880000000000000000000000000000000000000000000021ee052203",
+          "0x0000000187d85ca3fffffffd18f414da000000094360cb2bffffffe8b7891800",
+          "0x000000000000000000000000000000000000000000000000ffffffffa1f4290d",
+          "0x0000000acd741acaffffffefcbd1d78500000024eb651221fffffff03daa7db5",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07a7cd90000000000000026",
+          "0x000000000fa900f90000000083c9dede0000000694a2aefc0000000fc255824b",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07aa152000000005e0bd6e2"
+        ]
+      },
+      "depositCap": 90000.0,
+      "family": 1,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": false,
+        "knee": true,
+        "liabilitySwaps": true,
+        "pegged": true,
+        "raw": 6906,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 59224.378372,
+          "deployedRatio": 0.7817835567400159,
+          "idle": null,
+          "liquid": 16531.088549,
+          "liquidRatio": 0.21821644325998413,
+          "maxDeployed": 100000.0,
+          "nav": 59261.413911,
+          "reserves": 75755.466921,
+          "tMin": 594.690747,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 3760,
+          "lMinBps": 600,
+          "maxDeployed": "100000000000",
+          "t0": "15500000000",
+          "tMin": "594690747",
+          "wBps": 2500
+        },
+        "lastSync": 1796475178,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [
+          {
+            "claimable": 3953.3428983564486,
+            "decimals": 18,
+            "pending": 67.48785477572507,
+            "symbol": "WMON",
+            "token": "0x561ad6156d0106e7a59ee788759df7b7ec679bd0",
+            "unclaimed": 4020.8307531321734
+          }
+        ],
+        "target": "0xbbbbbbbf7a1d4564f863c71dd7547a3c05cc9ca4",
+        "venue": {
+          "kind": "aaveV3",
+          "market": "0x69a5f9ad4f96ebf0a0c792dd42a01cc5c0102fef",
+          "name": "Aave V3",
+          "position": "0x35a73bacb179d3740395a3cecc87ff2e581d6042",
+          "supplyApr": 0.04133255492832698
+        }
+      },
+      "hooked": true,
+      "kappaBps": 2,
+      "kappaKneeBps": 64,
+      "kappaPosBps": 8,
+      "kneeBits": 1322,
+      "kneeCovBps": 8400,
+      "maxLiabWeightBps": 10000,
+      "minDispBps": 0.01,
+      "minFeeBps": 0.1,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 1,
+        "feedId": "0x0000000000000000000000000000000000000000000000000648453138900000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 0,
+        "maxDevBps": 15,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 1.0,
+        "ttlSecs": 1020
+      },
+      "token": "0x754704bc059f8c67012fed69bc8a327a5aafb603",
+      "vegaBps": 5000
+    },
+    "USDE": {
+      "anchor": "USDC",
+      "classRows": {
+        "1": {
+          "kappaCovBps": 2,
+          "minFeePbps": 10,
+          "pack": 163842,
+          "refBandBps": null
+        }
+      },
+      "covBits": 539947017,
+      "covFlatBps": 3500,
+      "covMaxBps": 25000,
+      "covMinBps": 1800,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 100,
+        "id": 1,
+        "preset": "bell_100",
+        "segments": 3,
+        "wall": false,
+        "words": [
+          "0x00006413880000000000000000000000000000000000000000000021ee052203",
+          "0x0000000187d85ca3fffffffd18f414da000000094360cb2bffffffe8b7891800",
+          "0x000000000000000000000000000000000000000000000000ffffffffa1f4290d",
+          "0x0000000acd741acaffffffefcbd1d78500000024eb651221fffffff03daa7db5",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07a7cd90000000000000026",
+          "0x000000000fa900f90000000083c9dede0000000694a2aefc0000000fc255824b",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07aa152000000005e0bd6e2"
+        ]
+      },
+      "depositCap": 10000.0,
+      "family": 1,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": false,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": true,
+        "raw": 6904,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 1900.0037339760775,
+          "deployedRatio": 0.4273087836532544,
+          "idle": null,
+          "liquid": 2546.4382926354356,
+          "liquidRatio": 0.5726912163467454,
+          "maxDeployed": 1000000.0,
+          "nav": 1900.0039034223441,
+          "reserves": 4446.442026611514,
+          "tMin": 594.690747,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 3760,
+          "lMinBps": 600,
+          "maxDeployed": "1000000000000000000000000",
+          "t0": "15500000000000000000000",
+          "tMin": "594690747000000000000",
+          "wBps": 2500
+        },
+        "lastSync": 1796475338,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [
+          {
+            "claimable": 126.22514667989675,
+            "decimals": 18,
+            "pending": 2.0860731764610554,
+            "symbol": "WMON",
+            "token": "0x561ad6156d0106e7a59ee788759df7b7ec679bd0",
+            "unclaimed": 128.3112198563578
+          }
+        ],
+        "target": "0xbbbbbbb1e21b49ff64b3d8444c1ed7c3ece658de",
+        "venue": {
+          "kind": "aaveV3",
+          "market": "0x69a5f9ad4f96ebf0a0c792dd42a01cc5c0102fef",
+          "name": "Aave V3",
+          "position": "0x37cabe3edd86165886877cc8b6be10269f21893d",
+          "supplyApr": 0.000005677438477902395
+        }
+      },
+      "hooked": true,
+      "kappaBps": 2,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 8,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 641,
+      "minDispBps": 0.01,
+      "minFeeBps": 0.1,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 1,
+        "feedId": "0x0000000000000000000000000000000000000000000000000615196484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 10,
+        "maxDevBps": 15,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 2.0,
+        "ttlSecs": 1020
+      },
+      "token": "0x5d3a1ff2b6bab83b63cd9ad0787074081a52ef34",
+      "vegaBps": 5000
+    },
+    "USDT0": {
+      "anchor": "USDC",
+      "classRows": {
+        "1": {
+          "kappaCovBps": 2,
+          "minFeePbps": 10,
+          "pack": 163842,
+          "refBandBps": null
+        }
+      },
+      "covBits": 539947013,
+      "covFlatBps": 3500,
+      "covMaxBps": 25000,
+      "covMinBps": 1000,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 100,
+        "id": 1,
+        "preset": "bell_100",
+        "segments": 3,
+        "wall": false,
+        "words": [
+          "0x00006413880000000000000000000000000000000000000000000021ee052203",
+          "0x0000000187d85ca3fffffffd18f414da000000094360cb2bffffffe8b7891800",
+          "0x000000000000000000000000000000000000000000000000ffffffffa1f4290d",
+          "0x0000000acd741acaffffffefcbd1d78500000024eb651221fffffff03daa7db5",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07a7cd90000000000000026",
+          "0x000000000fa900f90000000083c9dede0000000694a2aefc0000000fc255824b",
+          "0x0000000000000000ffffffffffffffffffff9ce2f07aa152000000005e0bd6e2"
+        ]
+      },
+      "depositCap": 10000.0,
+      "family": 1,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": false,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": true,
+        "raw": 6904,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 1537.512968,
+          "deployedRatio": 0.2686472952306927,
+          "idle": null,
+          "liquid": 4185.652667,
+          "liquidRatio": 0.7313527047693072,
+          "maxDeployed": 10000.0,
+          "nav": 1538.621309,
+          "reserves": 5723.165635,
+          "tMin": 594.690747,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 3760,
+          "lMinBps": 600,
+          "maxDeployed": "10000000000",
+          "t0": "15500000000",
+          "tMin": "594690747",
+          "wBps": 2500
+        },
+        "lastSync": 1796478213,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [
+          {
+            "claimable": 242.74300654264874,
+            "decimals": 18,
+            "pending": 1.0279772250549697,
+            "symbol": "WMON",
+            "token": "0x561ad6156d0106e7a59ee788759df7b7ec679bd0",
+            "unclaimed": 243.7709837677037
+          }
+        ],
+        "target": "0xbbbbbbbfb642bc167e3a959763ce54db27ef60e3",
+        "venue": {
+          "kind": "aaveV3",
+          "market": "0x69a5f9ad4f96ebf0a0c792dd42a01cc5c0102fef",
+          "name": "Aave V3",
+          "position": "0x9531e6bc99d7f7f0596ed7ba5b846ba9eb60468c",
+          "supplyApr": 0.04132702596035155
+        }
+      },
+      "hooked": true,
+      "kappaBps": 2,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 8,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 648,
+      "minDispBps": 0.01,
+      "minFeeBps": 0.1,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 1,
+        "feedId": "0x0000000000000000000000000000000000000000000000000644c16484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 9,
+        "maxDevBps": 15,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 1.0,
+        "ttlSecs": 1020
+      },
+      "token": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+      "vegaBps": 5000
+    },
+    "WBTC": {
+      "anchor": "USDC",
+      "classRows": {
+        "2": {
+          "kappaCovBps": 56,
+          "minFeePbps": 150,
+          "pack": 2457656,
+          "refBandBps": null
+        }
+      },
+      "covBits": 1228840962,
+      "covFlatBps": 1000,
+      "covMaxBps": 25000,
+      "covMinBps": 400,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 500,
+        "id": 6,
+        "preset": "asym3",
+        "segments": 6,
+        "wall": false,
+        "words": [
+          "0x0001f41388000000000000000000000000000000001e0613b61388136a135406",
+          "0x000000ff78a1ee66fffffebe0d73d0f5000001f065fe7d5ffffffea2c10a6170",
+          "0x000000000000000000000000000000000000000000000000ffffffacc2b7618e",
+          "0xffffffffffff8db7ffffffffffb8c81300000001457d712ffffffffd6fd5ffb8",
+          "0x0000000000000000fffffffffffffffffff3d56a538d51c1fffffffffb3f1b0c",
+          "0xffffffffcfc83678ffffffffca70287400000001a127f05dfffffffeb04ae1bd",
+          "0x0000000000000000fffffffffffffffffff3d53fd55e1970000000001445b54e",
+          "0x0000000076808d19ffffffff4bf292f50000000179eac7b5fffffffffff0e654",
+          "0x0000000000000000fffffffffffffffffff3d52de7dd0fe9ffffffffe26300c4",
+          "0x000000243c9b1ff9ffffffe35d63dbe2000000392311b94d000000011eb1cedb",
+          "0x0000000000000000fffffffffffffffffff3d54952c5b168fffffff7e5f33258",
+          "0x0000000294369422000000182c6a3fcc00000042c394151100000039c1b5b65b",
+          "0x0000000000000000fffffffffffffffffff4f1ba3c987534000000c5f90aff36"
+        ]
+      },
+      "depositCap": 20000.0,
+      "family": 2,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": true,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": false,
+        "raw": 2801,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": null,
+      "hooked": false,
+      "kappaBps": 56,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 48,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 1324,
+      "minDispBps": 0.01,
+      "minFeeBps": 1.5,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 0,
+        "feedId": "0x000000000000000000000000000000000000000000000000064b016484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 3,
+        "maxDevBps": 29,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 5.0,
+        "ttlSecs": 345
+      },
+      "token": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+      "vegaBps": 500
+    },
+    "WETH": {
+      "anchor": "USDC",
+      "classRows": {},
+      "covBits": 1363025922,
+      "covFlatBps": 1000,
+      "covMaxBps": 24500,
+      "covMinBps": 400,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 500,
+        "id": 6,
+        "preset": "asym3",
+        "segments": 6,
+        "wall": false,
+        "words": [
+          "0x0001f41388000000000000000000000000000000001e0613b61388136a135406",
+          "0x000000ff78a1ee66fffffebe0d73d0f5000001f065fe7d5ffffffea2c10a6170",
+          "0x000000000000000000000000000000000000000000000000ffffffacc2b7618e",
+          "0xffffffffffff8db7ffffffffffb8c81300000001457d712ffffffffd6fd5ffb8",
+          "0x0000000000000000fffffffffffffffffff3d56a538d51c1fffffffffb3f1b0c",
+          "0xffffffffcfc83678ffffffffca70287400000001a127f05dfffffffeb04ae1bd",
+          "0x0000000000000000fffffffffffffffffff3d53fd55e1970000000001445b54e",
+          "0x0000000076808d19ffffffff4bf292f50000000179eac7b5fffffffffff0e654",
+          "0x0000000000000000fffffffffffffffffff3d52de7dd0fe9ffffffffe26300c4",
+          "0x000000243c9b1ff9ffffffe35d63dbe2000000392311b94d000000011eb1cedb",
+          "0x0000000000000000fffffffffffffffffff3d54952c5b168fffffff7e5f33258",
+          "0x0000000294369422000000182c6a3fcc00000042c394151100000039c1b5b65b",
+          "0x0000000000000000fffffffffffffffffff4f1ba3c987534000000c5f90aff36"
+        ]
+      },
+      "depositCap": 20000.0,
+      "family": 3,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": false,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": false,
+        "raw": 2800,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 4.9883090371275385,
+          "deployedRatio": 0.41359106442985133,
+          "idle": null,
+          "liquid": 7.072660036283379,
+          "liquidRatio": 0.5864089355701487,
+          "maxDeployed": 487.80487800000003,
+          "nav": 4.988770644079268,
+          "reserves": 12.060969073410917,
+          "tMin": 0.290093,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 3760,
+          "lMinBps": 600,
+          "maxDeployed": "487804878000000000000",
+          "t0": "7560976000000000000",
+          "tMin": "290093000000000000",
+          "wBps": 2500
+        },
+        "lastSync": 1796485232,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [
+          {
+            "claimable": 808.4321817549619,
+            "decimals": 18,
+            "pending": 13.550011414758085,
+            "symbol": "WMON",
+            "token": "0x3bd359c1119da7da1d913d1c4d2b7c461115433a",
+            "unclaimed": 821.9821931697198
+          }
+        ],
+        "target": "0xbbbbbbb1a709ea84d0dd0c0e850068b7b42437db",
+        "venue": {
+          "kind": "erc4626",
+          "market": "0xa5b409b5a930afc49d016da10bbfccc183396ca2",
+          "name": "Euler",
+          "position": "0xa5b409b5a930afc49d016da10bbfccc183396ca2",
+          "supplyApr": 0.008245139990941017
+        }
+      },
+      "hooked": true,
+      "kappaBps": 56,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 64,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 1594,
+      "minDispBps": 0.01,
+      "minFeeBps": 2.0,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 0,
+        "feedId": "0x0000000000000000000000000000000000000000000000000616a96484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 4,
+        "maxDevBps": 29,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 5.0,
+        "ttlSecs": 345
+      },
+      "token": "0xee8c0e9f1bffb4eb878d8f15f368a02a35481242",
+      "vegaBps": 500
+    },
+    "WMON": {
+      "anchor": "USDC",
+      "classRows": {},
+      "covBits": 1363070978,
+      "covFlatBps": 2500,
+      "covMaxBps": 25000,
+      "covMinBps": 400,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 500,
+        "id": 7,
+        "preset": "asym5",
+        "segments": 6,
+        "wall": false,
+        "words": [
+          "0x0001f41388000000000000000000000000000000001de813da1388136a133606",
+          "0x00000196bd7b08abfffffdf4576f4d620000033531afaaa7fffffdb9ec67ee0f",
+          "0x000000000000000000000000000000000000000000000000ffffff7ef2e3b625",
+          "0xfffffffffff78517fffffffffdc661de000000050d8e5c6afffffff925e5a4e8",
+          "0x0000000000000000ffffffffffffffffffebba055388c0ddffffffffcf31ed72",
+          "0xffffffffda81c38bffffffff9dc2c2ae000000027707e1c4fffffffe0063d5b9",
+          "0x0000000000000000ffffffffffffffffffebb9224411aab800000000102fb556",
+          "0x000000022c8559fafffffffcaf47675c00000004214dc69bffffffffffdff30c",
+          "0x0000000000000000ffffffffffffffffffebb906bac20645ffffffff7501a7fb",
+          "0x000000421016bd21ffffffcd80af39a30000003a0db7f80b0000000271fc22f8",
+          "0x0000000000000000ffffffffffffffffffebb97910c1a6f5ffffffef5d6c8bc5",
+          "0xffffffffa3b4cdd000000027b4d2e32b00000050c7e1812d0000003b6de69d8c",
+          "0x0000000000000000ffffffffffffffffffecd1471f4d1921000001928548423e"
+        ]
+      },
+      "depositCap": 40000.0,
+      "family": 4,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": true,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": true,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": false,
+        "raw": 2801,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": {
+        "book": {
+          "deployed": 599197.4820790585,
+          "deployedRatio": 0.3976349487542764,
+          "idle": null,
+          "liquid": 907705.982911239,
+          "liquidRatio": 0.6023650512457236,
+          "maxDeployed": 100000000.0,
+          "nav": 599770.6480760819,
+          "reserves": 1506903.4649902976,
+          "tMin": 63505.0,
+          "uncapped": false
+        },
+        "curve": {
+          "l0Bps": 1850,
+          "lMinBps": 1500,
+          "maxDeployed": "100000000000000000000000000",
+          "t0": "1655000000000000000000000",
+          "tMin": "63505000000000000000000",
+          "wBps": 2500
+        },
+        "lastSync": 1796382678,
+        "maxCacheAge": 21600,
+        "preOutflow": true,
+        "rewards": [
+          {
+            "claimable": 123.97207818949379,
+            "decimals": 18,
+            "pending": 7.0415614138011895,
+            "symbol": "cWMON",
+            "token": "0xe01d426b589c7834a5f6b20d7e992a705d3c22ed",
+            "unclaimed": 131.013639603295
+          }
+        ],
+        "target": "0xbbbbbbb17cc20041654ceb6ca521f84323abe71d",
+        "venue": {
+          "kind": "erc4626",
+          "market": "0x1e240e30e51491546dec3af16b0b4eac8dd110d4",
+          "name": "Curvance",
+          "position": "0x1e240e30e51491546dec3af16b0b4eac8dd110d4",
+          "supplyApr": null
+        }
+      },
+      "hooked": true,
+      "kappaBps": 56,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 64,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 2713,
+      "minDispBps": 0.01,
+      "minFeeBps": 15.0,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 0,
+        "feedId": "0x000000000000000000000000000000000000000000000000065b056484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 1,
+        "maxDevBps": 59,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 5.0,
+        "ttlSecs": 180
+      },
+      "token": "0x3bd359c1119da7da1d913d1c4d2b7c461115433a",
+      "vegaBps": 2500
+    },
+    "XAUT0": {
+      "anchor": "USDC",
+      "classRows": {},
+      "covBits": 826195970,
+      "covFlatBps": 2000,
+      "covMaxBps": 25000,
+      "covMinBps": 400,
+      "covTargetBps": 10000,
+      "curve": {
+        "dispRefBps": 500,
+        "id": 5,
+        "preset": "bell_500",
+        "segments": 3,
+        "wall": false,
+        "words": [
+          "0x0001f413880000000000000000000000000000000000000000000021ee052203",
+          "0x00000007a739cf08fffffff17cc468390000002e50e3f7dfffffff8b95ad7800",
+          "0x000000000000000000000000000000000000000000000000fffffffe29c4cd61",
+          "0x00000036034486eaffffffaefb193547000000b898f95aa0ffffffb134547481",
+          "0x0000000000000000fffffffffffffffffffe106eb264642d000000000000002d",
+          "0x000000004e4d04ac0000000292f15a5900000020e72d6aed0000004ecbab8b7f",
+          "0x0000000000000000fffffffffffffffffffe106eb2648f5f00000001d63b328f"
+        ]
+      },
+      "depositCap": 20000.0,
+      "family": 0,
+      "fitThetaBps": null,
+      "flags": {
+        "anchorHalt": null,
+        "classRows": false,
+        "coop": true,
+        "depositGated": true,
+        "exotic": false,
+        "flash": true,
+        "halted": true,
+        "knee": false,
+        "liabilitySwaps": true,
+        "pegged": false,
+        "raw": 2673,
+        "swapGated": false,
+        "swaps": true
+      },
+      "hook": null,
+      "hooked": false,
+      "kappaBps": 56,
+      "kappaKneeBps": 0,
+      "kappaPosBps": 16,
+      "kneeBits": 0,
+      "kneeCovBps": 0,
+      "maxLiabWeightBps": 3033,
+      "minDispBps": 0.01,
+      "minFeeBps": 1.0,
+      "minLiquidity": 0.0,
+      "minLiquidityRaw": "0x0",
+      "oracle": {
+        "depegCode": 0,
+        "feedId": "0x000000000000000000000000000000000000000000000000064ee96484500000",
+        "gate": "ok",
+        "halted": false,
+        "lane": 5,
+        "maxDevBps": 24,
+        "mode": "external",
+        "primary": "0xbbbbbbb16b9b5fa94ad8cd35e696bea55db9c8b0",
+        "quoteUnit": "anchor",
+        "refBandBps": null,
+        "sigmaFloorBps": 3.0,
+        "ttlSecs": 417
+      },
+      "token": "0x01bff41798a0bcf287b996046ca68b395dbc1071",
+      "vegaBps": 2500
+    }
+  },
+  "pool": {
+    "address": "0xbbbbbbbd7060b1ced79c381ead40d73fcb9ae0c6",
+    "base": "USDC",
+    "closed": 4,
+    "depositCap": null,
+    "depositCapUniform": false,
+    "depositGated": 13,
+    "exitTollWad": "0",
+    "feedGated": 1,
+    "flashOn": 13,
+    "flowCooldownSecs": 15,
+    "halted": 4,
+    "lastGoodC": 0.963294469,
+    "legs": 13,
+    "listed": 13,
+    "maxLiabWeightBps": null,
+    "poolHalt": {
+      "coopKill": false,
+      "flashKill": false,
+      "raw": 0,
+      "redirect": false
+    },
+    "protoSharePct": 10,
+    "storageVersion": 14,
+    "swapGated": 0,
+    "swapsOff": 0,
+    "tag": "btr-core"
+  },
+  "staleSecs": 141
+}
