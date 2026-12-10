@@ -7,6 +7,9 @@ import { type BuildOpts, buildDepositCalls, buildRedeemCalls } from './index';
 import { type LpRouteOpts, rankDeposit, rankRedeem } from './lpRoutes';
 import type { NamedPool } from './route.js';
 
+// Captured at load: an afterEach restores it (undefined would break later files' live reads).
+const realFetch = globalThis.fetch;
+
 /** The chain's integer law rounds every step toward the pool (gross floored, tolls ceiled), so a
  *  priced payout sits at or just under the exact figure: never above it, at most `units` raw under. */
 function underBy(got: number | undefined, want: number, units = 4, dec = 6): void {
@@ -159,8 +162,7 @@ function installStub() {
 
 beforeEach(installStub);
 afterEach(() => {
-  // @ts-expect-error restore the real fetch
-  globalThis.fetch = undefined;
+  globalThis.fetch = realFetch;
 });
 
 describe('rankDeposit (routes A / B)', () => {
