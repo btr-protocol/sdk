@@ -15,28 +15,46 @@ import {
 } from './impactFloor.js';
 
 const big = (s: string): bigint => BigInt(s);
-const kbOf = (c3: bigint): bigint => (c3 >> (C3_IMP_P + 64n)) & 0xffn;
 
-describe('ImpactFloorLib.step floor vectors (dex-evm test/v15/ImpactFloorVectors.sol)', () => {
-  // KB != 0 rows were evaluated under the pre-D-057/D-058 bump (u-gate, fixed bps)
-  const floor = vectors.rows.filter((r) => kbOf(big(r.c3)) === 0n);
-  test('fixture carries 38 rows, 32 with the bump off', () => {
-    expect(vectors.rows.length).toBe(38);
-    expect(floor.length).toBe(32);
+type Row = (typeof vectors.rows)[number];
+type BumpRow = (typeof vectors.bump)[number];
+
+/** `ImpactFloorLib.step` on a fixture row: every input from the row, disp included. */
+const runRow = (r: Row | BumpRow, coop = false) =>
+  impactStep(
+    big(r.px),
+    big(r.mark),
+    big(r.vol),
+    big(r.s0),
+    big(r.c3),
+    big(r.obs),
+    big(r.disp),
+    r.selling,
+    big(r.now),
+    coop,
+  );
+
+describe('ImpactFloorLib.step vectors (dex-evm test/v15/ImpactFloorVectors.sol)', () => {
+  test('fixture carries all 44 contract rows, swap-bump rows among them', () => {
+    expect(vectors.rows.length).toBe(44);
+    expect(vectors.rows.some((r) => ((big(r.c3) >> (C3_IMP_P + 64n)) & 0xffn) !== 0n)).toBe(true);
   });
-  for (const r of floor) {
+  for (const r of vectors.rows) {
     test(r.name, () => {
-      const out = impactStep(
-        big(r.px),
-        big(r.mark),
-        big(r.vol),
-        big(r.s0),
-        big(r.c3),
-        big(r.obs),
-        346n, // disp only scales the bump: off here
-        r.selling === '1',
-        big(r.now),
-      );
+      const out = runRow(r);
+      expect(out.px).toBe(big(r.px1));
+      expect(out.c3).toBe(big(r.c3n));
+    });
+  }
+});
+
+describe('swap-bump vectors (ImpactFloorLib.step under forge/Solar, disp and coop)', () => {
+  test('fixture carries the generated rows', () => {
+    expect(vectors.bump.length).toBe(41);
+  });
+  for (const r of vectors.bump) {
+    test(r.name, () => {
+      const out = runRow(r, r.coop);
       expect(out.px).toBe(big(r.px1));
       expect(out.c3).toBe(big(r.c3n));
     });

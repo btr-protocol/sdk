@@ -14,7 +14,9 @@
   the swap |D'| ≥ UA (split slices across pairs and senders add up, opposite flow nets, H decays),
   and pays ⌈mark·kB·disp_live·(SW − dt) / (SW·20·1e6)⌉ instead of a fixed SB bps: kB per leg in
   the former SB byte, 0.05× units (`IMPACT_MAX_KB` 100 = 5×). `impactStep` and `swapBumpAdj` take
-  `disp`.
+  `disp`. Asserted on every contract row: the 44 `ImpactFloorVectors.sol` rows (bump rows included)
+  and the swap-bump rows `ImpactFloorLib.step` emits under forge/Solar
+  (`test/fixtures/gen/SdkBumpVectors.t.sol`), coop and disp per row.
 - v15 detection from chain: layout tag 15 (`storageVersion() == 14`) reads as layout 14 with
   `isV15Layout(info)`; `readBumpState` (S_BUMP_AT/LANES/CLS_E + LANE_CLS at one block, null before
   v15); `LegV14.impactC3` (C3; bits 88.. cleared on a tag-14 pool).
