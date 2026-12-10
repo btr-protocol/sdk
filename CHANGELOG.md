@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.1 - 2026-12-10
+
+0.9.0 was tagged but never published (its release gate failed on a Monad node overload), so 0.9.1 is
+the first registry release since 0.7.0 and carries everything in 0.9.0 and 0.8.0 below.
+
+### Fixed
+
+- RPC transport retries an in-band rate-limit or node-overload error (HTTP 200, e.g. `queue size
+  exceeded`) like a 429, reads only; sends and the nonce read are never re-posted. The overload
+  message is now an `RpcRateLimitError`.
+- A batch answered with one top-level error object rejects every request (was: first rejected, the
+  rest resolved `undefined`); a request missing from a batch response rejects.
+
 ## 0.9.0 - 2026-12-10
 
 The SDK is the single gateway for every BTR API read, chain read and write (front, CLI, MCP).
