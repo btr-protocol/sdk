@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `PoolRiskParams` and `ProtocolMetricsSummary` match what the back serves for v14: `haltAnchor`
+  is now `anchorHalt: boolean | null`; `flashFeeBps`, `solvencyArmed`, `refFeedId`, `refPrimary`
+  and `refGate` are gone (v14 has none); `refBandBps` is `number | null`; coverage aggregates are
+  optional; the served v14 pool, flag and leg fields are typed. A contract test parses recorded
+  live bodies with strict schemas (an extra or a missing key fails).
+- Direct single-leg path (`buildSwapCalls`, `buildApprovalCalls`, `buildSwapExecCalls`): native
+  MON goes to the pool as `SC.NATIVE` with `value = amountIn`, and native output is paid by the
+  pool. No wrap, approval or `withdraw(minOut)` calls, and no WMON residue. The Router path is
+  unchanged (ERC-20 only).
+
 ## 1.0.0 - 2026-12-10
 
 First stable release, and the first registry release since 0.7.0. 0.8.0, 0.9.0 and 0.9.1 were

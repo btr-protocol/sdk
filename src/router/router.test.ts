@@ -13,6 +13,17 @@ const APPROVE_SEL = '0x095ea7b3'; // approve(address,uint256)
 const DEPOSIT_SEL = '0xd0e30db0'; // deposit()
 const WITHDRAW_SEL = '0x2e1a7d4d'; // withdraw(uint256)
 const MAX_UINT256 = (1n << 256n) - 1n;
+const NATIVE = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+
+/** swap_qe(tokenIn, tokenOut, amountIn, minOut, recipient, deadline) calldata → its words. */
+const swapArgs = (data: string) => {
+  const w = (i: number) => data.slice(10 + 64 * i, 10 + 64 * (i + 1));
+  return {
+    tokenIn: `0x${w(0).slice(24)}`,
+    tokenOut: `0x${w(1).slice(24)}`,
+    minOut: BigInt(`0x${w(3)}`),
+  };
+};
 
 // The call builders never read `quotedOut` (display and the fallback floor only), so these
 // fixtures pin it AT the `minOut` each test is actually asserting on, i.e. a leg quoted with zero
@@ -106,7 +117,7 @@ describe('buildSwapCalls', () => {
     expect(calls[0].data.startsWith(SWAP_SEL)).toBe(true);
   });
 
-  test('wrapIn leg → leading deposit carries the value, swap itself is valueless', () => {
+  test('wrapIn leg → one swap of SC.NATIVE carrying value = amountIn, no wrap, no approve', () => {
     const legs: ExecLeg[] = [
       {
         pool: POOL_V,
@@ -119,36 +130,27 @@ describe('buildSwapCalls', () => {
       },
     ];
     const calls = buildSwapCalls(legs, { recipient: USER, wrappedNative: WNATIVE });
-    expect(calls.length).toBe(3); // deposit, approve, swap
-    expect(calls[0].to).toBe(WNATIVE);
-    expect(calls[0].data).toBe(DEPOSIT_SEL);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].to).toBe(POOL_V);
+    expect(calls[0].data.startsWith(SWAP_SEL)).toBe(true);
+    expect(swapArgs(calls[0].data).tokenIn).toBe(NATIVE);
+    expect(swapArgs(calls[0].data).tokenOut).toBe(USDT.toLowerCase());
     expect(calls[0].value).toBe(5n);
-    expect(calls[1].data.startsWith(APPROVE_SEL)).toBe(true);
-    expect(calls[2].value).toBe(0n);
     expect(totalValue(calls)).toBe(5n);
-  });
-
-  test('wrapIn always approves, even when the allowance probe says otherwise', () => {
-    const legs: ExecLeg[] = [
-      {
-        pool: POOL_V,
-        tokenIn: WNATIVE,
-        tokenOut: USDT,
-        amountIn: 5n,
-        quotedOut: 4n,
-        minOut: 4n,
-        wrapIn: true,
-      },
-    ];
-    const calls = buildSwapCalls(legs, {
+    // The allowance probe is never asked about a native input.
+    const probed: string[] = [];
+    buildSwapCalls(legs, {
       recipient: USER,
       wrappedNative: WNATIVE,
-      needsApproval: () => false,
+      needsApproval: (t) => {
+        probed.push(t);
+        return true;
+      },
     });
-    expect(calls.filter((c) => c.data.startsWith(APPROVE_SEL)).length).toBe(1);
+    expect(probed).toEqual([]);
   });
 
-  test('unwrapOut leg → trailing withdraw of Σ minOut, not of the quote', () => {
+  test('unwrapOut legs → swaps ask for SC.NATIVE, no trailing withdraw, no sender needed', () => {
     const legs: ExecLeg[] = [
       {
         pool: POOL_V,
@@ -169,15 +171,13 @@ describe('buildSwapCalls', () => {
         unwrapOut: true,
       },
     ];
-    const calls = buildSwapCalls(legs, {
-      recipient: USER,
-      sender: USER,
-      wrappedNative: WNATIVE,
-    });
-    const last = calls[calls.length - 1];
-    expect(last.to).toBe(WNATIVE);
-    expect(last.data.startsWith(WITHDRAW_SEL)).toBe(true);
-    expect(BigInt(`0x${last.data.slice(10)}`)).toBe(7n);
+    const calls = buildSwapCalls(legs, { recipient: USER, wrappedNative: WNATIVE });
+    expect(calls.filter((c) => c.data.startsWith(WITHDRAW_SEL) || c.data === DEPOSIT_SEL)).toEqual(
+      [],
+    );
+    const swaps = calls.filter((c) => c.data.startsWith(SWAP_SEL));
+    expect(swaps.map((c) => swapArgs(c.data).tokenOut)).toEqual([NATIVE, NATIVE]);
+    expect(swaps.map((c) => swapArgs(c.data).minOut)).toEqual([4n, 3n]);
     expect(totalValue(calls)).toBe(0n);
   });
 

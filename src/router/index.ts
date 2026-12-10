@@ -44,9 +44,12 @@ export interface ExecLeg {
   minOut: bigint; // per-leg slippage floor
   /** Quoted output in base units — display only; the floor is `minOut`. */
   quotedOut: bigint;
-  /** tokenIn is the chain's wrapped native and the user pays the gas token: prepend a wrap. */
+  /** tokenIn is the chain's wrapped native and the user pays the gas token. The direct path sends
+   *  the pool `SC.NATIVE` with `value = amountIn` (the pool wraps it); the Router path prepends a wrap. */
   wrapIn?: boolean;
-  /** tokenOut is the chain's wrapped native and the user wants the gas token: append an unwrap. */
+  /** tokenOut is the chain's wrapped native and the user wants the gas token. The direct path asks
+   *  the pool for `SC.NATIVE` (it unwraps and pays `recipient` the full output); the Router path
+   *  appends an unwrap. */
   unwrapOut?: boolean;
   /** This leg is funded by the PRECEDING leg's output (a cross part's second hop): its `amountIn`
    *  is the previous leg's `minOut`, so a changed floor for the previous leg must re-chain this
@@ -73,12 +76,12 @@ export interface BuildOpts {
   wrappedNative?: Address;
   /** The account these calls are sent FROM.
    *
-   *  Only the unwrap needs it, and it needs it because the two halves point at different accounts:
-   *  the pool (and `Router.swap`) pays the wrapped native to `recipient`, while `WNATIVE.withdraw`
-   *  burns from `msg.sender`. With `recipient !== sender` the wrapped output lands with the
-   *  recipient and the withdraw either reverts or silently spends the SENDER's own prior balance.
-   *  Required whenever a leg unwraps native: with no sender there is nothing to compare `recipient`
-   *  against, so the build refuses rather than assume the two are the same account. */
+   *  A chained plan needs it (the next swap pulls from `msg.sender`), and so does a Router-path
+   *  unwrap: `Router.swap` pays the wrapped native to `recipient`, while `WNATIVE.withdraw` burns
+   *  from `msg.sender`. With `recipient !== sender` the wrapped output lands with the recipient and
+   *  the withdraw either reverts or silently spends the SENDER's own prior balance. With no sender
+   *  there is nothing to compare `recipient` against, so the build refuses rather than assume the two
+   *  are the same account. The direct path's native output needs none: the pool pays `recipient`. */
   sender?: Address;
 }
 
@@ -237,8 +240,10 @@ function serverTolCeiling(caller: string, opts: PlanLegOpts): number {
   return opts.maxTolPbps;
 }
 
-/** EIP-7528 native sentinel. Legs are always expressed in the wrapped address; this only guards it. */
+/** EIP-7528 native sentinel (`SC.NATIVE`). Legs are always expressed in the wrapped address; only
+ *  the direct-path encoder writes the sentinel, from a leg's `wrapIn`/`unwrapOut`. */
 const SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+const NATIVE = SENTINEL as Address;
 const isSentinel = (a: Address): boolean => a.toLowerCase() === SENTINEL;
 
 /** Single route-plan pipeline: every plan→calls mapping starts here — largest part first, so the
@@ -510,12 +515,11 @@ export function planToLegs(plan: SwapPlan, opts: PlanLegOpts): ExecLeg[] | null 
   return legs;
 }
 
-/** Ordered [wrap?, approvals…, swaps…, unwrap?] calls for a routed/split swap. Approvals are deduped
- *  per (token,pool); amount is exact Σ amountIn by default, or max uint256 when `approveMax`. Gas-token
- *  legs are composed, never delegated to the pool: a `wrapIn` leg is funded by a preceding
- *  `WNATIVE.deposit{value}` and then behaves as a plain ERC-20 leg; an `unwrapOut` leg is followed by
- *  `WNATIVE.withdraw(Σ minOut)`. Withdrawing minOut (not the quote) is the only amount guaranteed to
- *  exist: any positive slippage stays with the user as wrapped-native rather than reverting the batch.
+/** Ordered [approvals…, swaps…] calls for a routed/split swap. Approvals are deduped per
+ *  (token,pool); amount is exact Σ amountIn by default, or max uint256 when `approveMax`. Gas-token
+ *  legs go to the pool as `SC.NATIVE`: a `wrapIn` leg sends `value = amountIn` and needs no wrap or
+ *  approval (the pool wraps on pull); an `unwrapOut` leg is paid out in native by the pool, the
+ *  whole output including any positive slippage, so no wrapped-native residue is left behind.
  *  No EIP-2612 / Permit2: plain ERC-20 `approve` only.
  *
  *  `buildSwapCalls` bakes ONE `deadline` into every swap call, read at the moment it is invoked.
@@ -528,9 +532,7 @@ function validateLegs(
   legs: ExecLeg[],
   wnative: string | undefined,
   opts: Pick<BuildOpts, 'recipient' | 'sender'>,
-): { wrapValue: bigint; unwrapAmount: bigint } {
-  let wrapValue = 0n;
-  let unwrapAmount = 0n;
+): void {
   let chained = false;
   const outs = new Set<string>();
   for (const leg of legs) {
@@ -545,24 +547,14 @@ function validateLegs(
     }
     // A wrap/unwrap flag that does not match the chain's wrapped-native would send value to, or
     // withdraw from, an unrelated contract. Refuse to encode it.
-    if (leg.wrapIn) {
-      if (!wnative || leg.tokenIn.toLowerCase() !== wnative) {
-        throw new Error('wrapIn leg: tokenIn is not the chain wrapped native');
-      }
-      wrapValue += leg.amountIn;
+    if (leg.wrapIn && (!wnative || leg.tokenIn.toLowerCase() !== wnative)) {
+      throw new Error('wrapIn leg: tokenIn is not the chain wrapped native');
     }
-    if (leg.unwrapOut) {
-      if (!wnative || leg.tokenOut.toLowerCase() !== wnative) {
-        throw new Error('unwrapOut leg: tokenOut is not the chain wrapped native');
-      }
-      unwrapAmount += leg.minOut;
+    if (leg.unwrapOut && (!wnative || leg.tokenOut.toLowerCase() !== wnative)) {
+      throw new Error('unwrapOut leg: tokenOut is not the chain wrapped native');
     }
-  }
-  if (unwrapAmount > 0n) {
-    assertSelfDirected(opts, 'nativeOut plan (WNATIVE.withdraw burns from msg.sender)');
   }
   if (chained) assertSelfDirected(opts, 'chained plan (the next swap pulls from msg.sender)');
-  return { wrapValue, unwrapAmount };
 }
 
 /** The swap pays `recipient`; an unwrap burns, and a chained swap pulls, from `msg.sender`. They
@@ -577,13 +569,13 @@ function assertSelfDirected(opts: Pick<BuildOpts, 'recipient' | 'sender'>, plan:
   }
 }
 
-/** [wrap?, approvals…]: funds and clears allowance for the swap phase. No deadline involved: safe
- *  to build and send well ahead of the swap calls. */
+/** [approvals…]: clears allowance for the swap phase. No deadline involved: safe to build and send
+ *  well ahead of the swap calls. A `wrapIn` leg pays native as `value` and needs none. */
 export function buildApprovalCalls(legs: ExecLeg[], opts: BuildOpts): ExecCall[] {
-  const wnative = opts.wrappedNative?.toLowerCase();
-  const { wrapValue } = validateLegs(legs, wnative, opts);
+  validateLegs(legs, opts.wrappedNative?.toLowerCase(), opts);
+  const erc20 = legs.filter((l) => !l.wrapIn);
   const exactByKey = new Map<string, bigint>();
-  for (const leg of legs) {
+  for (const leg of erc20) {
     const key = `${leg.tokenIn.toLowerCase()}:${leg.pool.toLowerCase()}`;
     exactByKey.set(key, (exactByKey.get(key) ?? 0n) + leg.amountIn);
   }
@@ -591,48 +583,38 @@ export function buildApprovalCalls(legs: ExecLeg[], opts: BuildOpts): ExecCall[]
     opts.approveMax ? MAX_UINT256 : (exactByKey.get(key) ?? 0n);
   const seen = new Set<string>();
   const approvals: ExecCall[] = [];
-  for (const leg of legs) {
+  for (const leg of erc20) {
     const key = `${leg.tokenIn.toLowerCase()}:${leg.pool.toLowerCase()}`;
     const amount = approveAmt(key);
-    // A wrapped-native leg holds no allowance before the batch wraps, so it always needs one:
-    // the caller's cached-allowance probe reads a pre-batch state that cannot cover it.
-    const need =
-      leg.wrapIn || !opts.needsApproval ? true : opts.needsApproval(leg.tokenIn, leg.pool, amount);
+    const need = !opts.needsApproval || opts.needsApproval(leg.tokenIn, leg.pool, amount);
     if (need && !seen.has(key)) {
       seen.add(key);
       approvals.push(...approveCalls(leg.tokenIn, leg.pool, amount, opts));
     }
   }
-  const wrap: ExecCall[] =
-    wrapValue > 0n ? [wrapDepositCall(opts.wrappedNative as Address, wrapValue)] : [];
-  return [...wrap, ...approvals];
+  return approvals;
 }
 
-/** [swaps…, unwrap?]: `sendDeadline(opts.deadline)` is read HERE, at call time: call this
- *  immediately before the send so a deadline built during an earlier approval wait cannot expire it. */
+/** [swaps…]: `sendDeadline(opts.deadline)` is read HERE, at call time: call this immediately
+ *  before the send so a deadline built during an earlier approval wait cannot expire it. */
 export function buildSwapExecCalls(legs: ExecLeg[], opts: BuildOpts): ExecCall[] {
-  const wnative = opts.wrappedNative?.toLowerCase();
-  const { unwrapAmount } = validateLegs(legs, wnative, opts);
+  validateLegs(legs, opts.wrappedNative?.toLowerCase(), opts);
   const deadline = swapDeadline(opts);
-  const swaps: ExecCall[] = legs.map((leg) => ({
+  return legs.map((leg) => ({
     to: leg.pool,
     data: swapQeCallData(
-      leg.tokenIn,
-      leg.tokenOut,
+      leg.wrapIn ? NATIVE : leg.tokenIn,
+      leg.unwrapOut ? NATIVE : leg.tokenOut,
       leg.amountIn,
       leg.minOut,
       opts.recipient,
       deadline,
     ),
-    value: 0n,
+    value: leg.wrapIn ? leg.amountIn : 0n,
   }));
-  const unwrap: ExecCall[] =
-    unwrapAmount > 0n ? [unwrapCall(opts.wrappedNative as Address, unwrapAmount)] : [];
-  return [...swaps, ...unwrap];
 }
 
-/** Wrap first (funds the approvals), approvals before the swaps that spend them, unwrap last. One
- *  shared deadline for the whole thing: correct for a single atomic batch (one wallet prompt), but
+/** Approvals before the swaps that spend them. One shared deadline for the whole thing: correct for a single atomic batch (one wallet prompt), but
  *  see `buildApprovalCalls`/`buildSwapExecCalls` for a non-atomic, multi-tx flow. */
 export function buildSwapCalls(legs: ExecLeg[], opts: BuildOpts): ExecCall[] {
   return [...buildApprovalCalls(legs, opts), ...buildSwapExecCalls(legs, opts)];

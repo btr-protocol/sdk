@@ -321,7 +321,7 @@ describe('chain resolution refuses to guess', () => {
 
 // ── Pool-address provenance, chained floors, unwrap direction ─────────────────
 
-describe('a nativeOut batch refuses to unwrap on someone else s behalf', () => {
+describe('a direct nativeOut swap pays the recipient in native, no unwrap call', () => {
   const WNATIVE = '0x4444444444444444444444444444444444444444' as Address;
   const BOB = '0x5555555555555555555555555555555555555555' as Address;
   const unwrapLeg = [
@@ -336,19 +336,19 @@ describe('a nativeOut batch refuses to unwrap on someone else s behalf', () => {
     },
   ];
 
-  test('recipient != sender throws: the swap pays recipient, the withdraw burns from sender', () => {
-    expect(() =>
-      buildSwapCalls(unwrapLeg, { recipient: BOB, sender: ALICE, wrappedNative: WNATIVE }),
-    ).toThrow(/recipient must be the sender/);
+  // The pool unwraps and pays `recipient` itself (`PoolIOLib.push` on SC.NATIVE): there is no
+  // `WNATIVE.withdraw` burning from `msg.sender`, so a third-party recipient is safe.
+  test('recipient != sender builds: one swap, no withdraw', () => {
+    const calls = buildSwapCalls(unwrapLeg, { recipient: BOB, wrappedNative: WNATIVE });
+    expect(calls).toHaveLength(2); // approve tokenIn, swap
+    expect(calls.some((c) => c.to.toLowerCase() === WNATIVE.toLowerCase())).toBe(false);
   });
 
-  test('recipient == sender builds the unwrap', () => {
-    const calls = buildSwapCalls(unwrapLeg, {
-      recipient: ALICE,
-      sender: ALICE,
-      wrappedNative: WNATIVE,
-    });
-    expect(calls[calls.length - 1].to.toLowerCase()).toBe(WNATIVE.toLowerCase());
+  test('a nativeOut flag on a non-wrapped-native leg is still refused', () => {
+    const wrong = [{ ...unwrapLeg[0], tokenOut: TOKEN_B }];
+    expect(() => buildSwapCalls(wrong, { recipient: ALICE, wrappedNative: WNATIVE })).toThrow(
+      /not the chain wrapped native/,
+    );
   });
 });
 
