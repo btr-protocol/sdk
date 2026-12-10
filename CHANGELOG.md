@@ -5,14 +5,17 @@
 ### Added
 
 - v15 pricing laws as exact bigint mirrors of dex-evm feat/v15-rc (`/pool`): `impactStep`
-  (`ImpactFloorLib.step`, asserted against all 32 contract vectors), `impactParams`,
-  `impactDecayed`, `impactSize`, `impactEdgeOut`; the push toll bump `bumpToll` / `legBump` /
-  `bumpBpsAt` / `entryOf` / `tollOf` (`TollBumpLib`); the swap-armed bump `swapBumpAdj` (C3 SB/SW,
-  spec D-047, pending the contract: a no-op while the fields read 0).
+  (`ImpactFloorLib.step` with the swap-armed bump and the coop flag, asserted against the 38
+  contract vectors and 33 swap-bump rows evaluated by the contract), `impactBump` (`_bump`),
+  `impactParams` (A..DZ, SB, SW, UA of the u96 params), `impactDecayed`, `impactSize`,
+  `impactEdgeOut`, `swapBumpAdj` (the bump a public swap pays now, from the AL arm lag at C3
+  @240); the push toll bump `bumpToll` / `legBump` / `bumpBpsAt` / `entryOf` / `tollOf`
+  (`TollBumpLib`).
 - v15 detection from chain: layout tag 15 (`storageVersion() == 14`) reads as layout 14 with
   `isV15Layout(info)`; `readBumpState` (S_BUMP_AT/LANES/CLS_E + LANE_CLS at one block, null before
   v15); `LegV14.impactC3` (C3; bits 88.. cleared on a tag-14 pool).
-- CLI/MCP `impact <pool-tag> <SYMBOL>`: a leg's impact params, decayed D, live swap and push bumps.
+- CLI/MCP `impact <pool-tag> <SYMBOL>`: a leg's impact params, decayed D, swap arm lag, live swap
+  and push bumps.
 
 ## 0.9.0 - 2026-12-08
 

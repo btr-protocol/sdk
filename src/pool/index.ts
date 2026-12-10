@@ -279,7 +279,9 @@ export {
 } from './storage.js';
 export type { ImpactParams } from './impactFloor.js';
 export {
+  C3_IMP_AL,
   IMPACT_Q,
+  impactBump,
   impactDecayed,
   impactEdgeOut,
   impactParams,

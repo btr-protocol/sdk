@@ -1,12 +1,14 @@
 /**
- * v15 impact floor: bigint mirror of dex-evm `ImpactFloorLib.step` (feat/v15-rc), the law the pool
- * applies on an armed leg's clamped edge price in both `getSwapQuote` (RefPricingLib `_impact`) and
- * the swap (`ColdRef.impactV15`). `impactFloor.test.ts` replays test/v15/ImpactFloorVectors.sol
- * (px' and C3') exactly. All values are bigint; `/` floors; rounding is pro-pool as on chain.
+ * v15 impact floor + swap-armed bump: bigint mirror of dex-evm `ImpactFloorLib.step` (feat/v15-rc),
+ * the law the pool applies on an armed leg's clamped edge price in both `getSwapQuote`
+ * (RefPricingLib `_impact`) and the swap (`ColdRef.impactV15`). `impactFloor.test.ts` replays the
+ * contract's vectors (px' and C3') exactly. All values are bigint; `/` floors; rounding is pro-pool
+ * as on chain.
  *
- * C3 (cold record word 3): D i24 @88 | tD u32 @112 | params @144 (A u16 | LAM u8 | CAP u8 | H u8 |
- * DZ u24), then the swap-armed bump SB u8 @208 | SW u8 @216 (D-047, SWAP-BUMP-SPEC). The bump
- * fields read 0 on a C3 written by a pool without them, so the bump term is a no-op there.
+ * C3 (cold record word 3): D i24 @88 | tD u32 @112 | params u96 @144 (A u16 | LAM u8 | CAP u8 |
+ * H u8 | DZ u24 | SB u8 | SW u8 | UA u16) | AL u8 @240 (swap arm lag tD − tA + 1, 0 = none).
+ * `PoolLens.impact` returns C3 >> 88. A tag-14 pool owns none of these bits (`LegV14.impactC3`
+ * masks them), so the law is a no-op there.
  */
 
 export const IMPACT_Q = 1_000_000n;
@@ -25,9 +27,12 @@ const M128 = (1n << 128n) - 1n;
 export const C3_IMP_D = 88n;
 export const C3_IMP_TD = 112n;
 export const C3_IMP_P = 144n;
-/** Swap-armed bump fields inside the params (C3 @208 / @216). Pending the contract (D-047). */
+export const C3_IMP_AL = 240n;
+const M96 = (1n << 96n) - 1n;
+/** Swap-armed bump fields inside the params (`ImpactFloorLib.P_SB/P_SW/P_UA`). */
 const P_SB = 64n;
 const P_SW = 72n;
+const P_UA = 80n;
 
 export interface ImpactParams {
   /** ×10 pbps: floor A·g10 pbps at u = Q; 0 = disarmed. */
@@ -40,13 +45,15 @@ export interface ImpactParams {
   h: number;
   /** Dead zone, ppm of max(R, L). */
   dz: number;
-  /** Swap-armed bump, bps (0 = off; pending the contract). */
+  /** Swap-armed bump, bps of mark (0 = off). */
   sb: number;
-  /** Swap-armed bump window, s. */
+  /** Swap-armed bump window, s (0 iff SB = 0). */
   sw: number;
+  /** Arming size, ppm of max(R, L): a swap of u ≥ UA arms the bump. */
+  ua: number;
 }
 
-/** The leg's params as stored in C3 (A..DZ, then SB/SW). */
+/** The leg's params as stored in C3 (A..DZ, then SB/SW/UA). */
 export function impactParams(c3: bigint): ImpactParams {
   const p = c3 >> C3_IMP_P;
   return {
@@ -57,6 +64,7 @@ export function impactParams(c3: bigint): ImpactParams {
     dz: Number((p >> 40n) & M24),
     sb: Number((p >> P_SB) & M8),
     sw: Number((p >> P_SW) & M8),
+    ua: Number((p >> P_UA) & M16),
   };
 }
 
@@ -88,29 +96,61 @@ function f(a: bigint): bigint {
 }
 
 /**
- * Swap-armed bump on price (SWAP-BUMP-SPEC, D-047), in px units, from the PRE-write tD:
- * `ceil(mark·SB·(SW − dt) / (SW·1e4))` while dt < SW, else 0. 0 whenever SB or SW is 0, which is
- * every C3 a pool without the field writes. Pending the contract: the final encoding and any U_arm
- * arming threshold are set by feat/v15-rc; re-pin the vectors when it lands.
+ * `ImpactFloorLib._bump`: the swap bump added to `adj` and the AL to store with tD = now. SB = 0:
+ * no bump, AL 0. Armed at tA = tD − (AL − 1) (pre-write C3), dt = now − tA (0 if the clock reads
+ * earlier): dt < SW pays ⌈mark·SB·(SW − dt) / (SW·1e4)⌉ (unless `coop`) and carries the arm
+ * (AL = dt + 1); this swap's u ≥ UA re-arms (AL = 1). A swap never pays for its own arm; a second
+ * swap in the same second pays SB in full.
  */
-export function swapBumpAdj(mark: bigint, c3: bigint, now: bigint): bigint {
-  const p = c3 >> C3_IMP_P;
+export function impactBump(
+  adj: bigint,
+  mark: bigint,
+  u: bigint,
+  p: bigint,
+  c3: bigint,
+  coop: boolean,
+  now: bigint,
+): { adj: bigint; al: bigint } {
   const sb = (p >> P_SB) & M8;
+  if (sb === 0n) return { adj, al: 0n };
+  let out = adj;
   const sw = (p >> P_SW) & M8;
-  const td = (c3 >> C3_IMP_TD) & M32;
-  if (sb === 0n || sw === 0n || td === 0n) return 0n;
-  const dt = now > td ? now - td : 0n;
-  if (dt >= sw) return 0n;
-  const num = mark * sb * (sw - dt);
-  const den = sw * BPS;
-  return (num + den - 1n) / den;
+  const a = (c3 >> C3_IMP_AL) & M8;
+  const t = (c3 >> C3_IMP_TD) & M32;
+  let al = 0n;
+  if (a !== 0n && t + 1n >= a) {
+    const ta = t + 1n - a;
+    const dt = now > ta ? now - ta : 0n;
+    if (dt < sw) {
+      if (!coop) {
+        const num = mark * sb * (sw - dt);
+        const den = sw * BPS;
+        out += num / den + (num % den === 0n ? 0n : 1n);
+      }
+      al = dt + 1n;
+    }
+  }
+  if (u >= ((p >> P_UA) & M16)) al = 1n;
+  return { adj: out, al };
 }
 
 /**
- * `ImpactFloorLib.step`: one armed leg's floor on `px` (the edge price after the v14 clamp) and
- * the C3 word after it. Unchanged (px, c3) when disarmed (A = 0), on vol 0 or when u floors to 0.
- * `obs` = the lane's observation second (`now` for an INTERNAL leg); `now` = block.timestamp.
- * Sell: px − adj (≥ 1); buy: px + adj. Then D = clamp(D + s·u, ±Q), tD = now.
+ * The swap bump a public swap on the leg would pay now, in px units (size-free, before the MAXD
+ * cap): 0 on a disarmed leg (A = 0), SB = 0, no arm or an expired one. `c3` = the leg's live C3.
+ */
+export function swapBumpAdj(mark: bigint, c3: bigint, now: bigint): bigint {
+  const p = (c3 >> C3_IMP_P) & M96;
+  if ((p & M16) === 0n) return 0n;
+  return impactBump(0n, mark, 0n, p, c3, false, now).adj;
+}
+
+/**
+ * `ImpactFloorLib.step`: one armed leg's floor and swap bump on `px` (the edge price after the v14
+ * clamp) and the C3 word after it. Unchanged (px, c3) when disarmed (A = 0), on vol 0 or when u
+ * floors to 0 (such a swap neither pays the bump nor arms it). `obs` = the lane's observation
+ * second (`now` for an INTERNAL leg); `coop` = a CoopArb heal fill (no swap bump, still arms;
+ * a quote is a public fill: false); `now` = block.timestamp. Sell: px − adj (≥ 1); buy: px + adj,
+ * adj = floor + bump capped at mark·MAXD. Then D = clamp(D + s·u, ±Q), tD = now, AL.
  */
 export function impactStep(
   px: bigint,
@@ -121,8 +161,9 @@ export function impactStep(
   obs: bigint,
   selling: boolean,
   now: bigint,
+  coop = false,
 ): { px: bigint; c3: bigint } {
-  const p = (c3 >> C3_IMP_P) & ((1n << 64n) - 1n);
+  const p = (c3 >> C3_IMP_P) & M96;
   if ((p & M16) === 0n || vol === 0n) return { px, c3 };
   const u = impactSize(vol, s0);
   if (u === 0n) return { px, c3 };
@@ -143,7 +184,8 @@ export function impactStep(
     const den = u * Q4;
     adj = num / den + (num % den === 0n ? 0n : 1n);
   }
-  let tot = adj + swapBumpAdj(mark, c3, now);
+  const b = impactBump(adj, mark, u, p, c3, coop, now);
+  let tot = b.adj;
   let out = px;
   if (tot !== 0n) {
     const lim = (mark * MAXD) / IMPACT_Q;
@@ -153,9 +195,12 @@ export function impactStep(
   let d1 = (neg ? -m : m) + (selling ? -u : u);
   if (d1 > IMPACT_Q) d1 = IMPACT_Q;
   if (d1 < -IMPACT_Q) d1 = -IMPACT_Q;
-  const mask = (M24 << C3_IMP_D) | (M32 << C3_IMP_TD);
+  const mask = (M24 << C3_IMP_D) | (M32 << C3_IMP_TD) | (M8 << C3_IMP_AL);
   const c3n =
-    (c3 & ~mask) | ((BigInt.asUintN(24, d1) & M24) << C3_IMP_D) | ((now & M32) << C3_IMP_TD);
+    (c3 & ~mask) |
+    ((BigInt.asUintN(24, d1) & M24) << C3_IMP_D) |
+    ((now & M32) << C3_IMP_TD) |
+    (b.al << C3_IMP_AL);
   return { px: out, c3: c3n };
 }
 
