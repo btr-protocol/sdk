@@ -132,14 +132,14 @@ export interface SwapGateRead extends PoolSwapState {
   /** Raw v14 words (`getRiskFlags`), FLAGS_V14 numbering. */
   flagsIn: number;
   flagsOut: number;
-  /** `inSwapGate(caller)`; false without a caller. */
+  /** `inSwapGate(caller)` or `caller` in `hotGate()` (`LY.isSwapMember`); false without a caller. */
   member: boolean;
   /** {@link canSwap} over the fields above. */
   canSwap: boolean;
 }
 
 /** Read the gates `canSwap(tokenIn, tokenOut)` decides on: both raw leg words, `poolHalt()`,
- *  `swapGated()` and, given a `caller`, `inSwapGate(caller)`. Requires storageVersion 14. */
+ *  `swapGated()` and, given a `caller`, `inSwapGate(caller)` + `hotGate()`. Requires storageVersion 14. */
 export async function readSwapGates(
   provider: Eip1193Provider,
   pool: Address,
@@ -149,13 +149,16 @@ export async function readSwapGates(
 ): Promise<SwapGateRead> {
   const at = tagOf(o.block ?? 'latest');
   await requireV14(provider, pool, at, 'readSwapGates');
-  const [fi, fo, halt, gated, member] = await Promise.all([
+  const caller = o.caller?.toLowerCase();
+  const [fi, fo, halt, gated, listed, hot] = await Promise.all([
     view<bigint>(provider, pool, at, 'getRiskFlags', [tokenIn]),
     view<bigint>(provider, pool, at, 'getRiskFlags', [tokenOut]),
     view<bigint>(provider, pool, at, 'poolHalt'),
     view<boolean>(provider, pool, at, 'swapGated'),
     o.caller ? view<boolean>(provider, pool, at, 'inSwapGate', [o.caller]) : false,
+    o.caller ? view<readonly Address[]>(provider, pool, at, 'hotGate') : [],
   ]);
+  const member = listed || hot.some((g) => g.toLowerCase() === caller);
   const state = { poolHalt: Number(halt), swapGated: gated };
   const flagsIn = Number(fi);
   const flagsOut = Number(fo);

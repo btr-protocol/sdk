@@ -15,7 +15,7 @@ that carries its changes too.
   `swapCoopFlash`, `swapCoop_cd`, `flashLoan`/`flash`, `legEpoch`, `legIdOf`, `getLegs`,
   `quoteGrossNet`, `poolHalt`, `swapGated`/`depositGated`, `hotGate`, `inSwapGate`. Entries the
   live code does not answer are dropped (facet-own `*_ADMIN()` getters; the post-v14 class hMax
-  lever). The v12 `Swapped` event is gone. A live test checks every function selector against the
+  lever). A live test checks every function selector against the
   deployed hot impl, cold dispatcher and Admin impl.
 - ABI generation `pool-v2-s14` (`ABI_GENERATION`): chain 143 pins every deployed name and bundles
   all seven (Pool, Admin, Flash regenerated; PoolFactory, AccessControl, LPToken, MarkStore
@@ -31,7 +31,8 @@ that carries its changes too.
 - `FLAGS_V14` (v14 `Asset.flags` layout: 0 HALT, 1 SWAP_ENABLED, 2 FLASH_ENABLED, 3 COOP_ENABLED,
   4 STALE_GRACE, 5 PEGGED, 6 TOKEN_EXOTIC, 7 CLASS_ROWS, 8 KNEE, 9-12 DEPEG; GATE_SWAPS 1,
   GATE_DEPOSITS 2), `POOL_HALT_V14` kill bits, `legFlagsV14(word)`,
-  `canSwap(legIn, legOut, {poolHalt, swapGated}, member)` and the live `readSwapGates`.
+  `canSwap(legIn, legOut, {poolHalt, swapGated}, member)` (REDIRECT reroutes, no refusal) and the
+  live `readSwapGates` (member = hot gate or `swapGate` list).
 - CLI/MCP `leg-flags`, `swap-gates`, `swaps` (chain reads through the v14 ABI and decoder); `abi`
   answers chain-pinned names from the bundled live generation.
 
@@ -82,6 +83,7 @@ that carries its changes too.
 
 ### Changed (breaking)
 
+- The v12 `Swapped` event is gone from `POOL_ABI`; v14 pools emit `Swap14` (`decodeSwap14`).
 - `ABI_GENERATION` is `pool-v2-s14`; `fetchAbi('Pool', 143)` returns the v14 ABI. Pass
   `'pool-v2-s12e'` (or use `readPoolAbi`) to decode pre-upgrade history.
 - v12-numbered flag constants whose v14 value differs (`SWAP_ENABLED_BIT`,
