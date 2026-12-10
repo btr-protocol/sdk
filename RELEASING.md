@@ -37,6 +37,8 @@ exports stay through the current major. Keep in lockstep: `package.json` `versio
    bunx jsr@0.16.1 publish --allow-slow-types --allow-dirty
    ```
    `--allow-dirty`: the gitignored generated ABIs (`src/abis/Pool.ts`, `Admin.ts`) must ship.
+   No `--provenance`: npm provenance needs a CI OIDC token, so local publishes ship without it. Remove
+   the stale npm trusted-publisher entry for `release.yml` (npmjs.com package settings) if still listed.
 6. MCP registry, once `npm view @btr-protocol/sdk version` prints X.Y.Z (the registry checks `mcpName`
    against the live npm package): `mcp-publisher login github && mcp-publisher publish`
    (`brew install mcp-publisher`). The launch line is `bunx -p @btr-protocol/sdk btr-mcp`.
