@@ -35,7 +35,13 @@ function rpcErr(e: { code?: number; message?: string; data?: unknown }): RpcErro
   const msg = e.message ?? 'RPC error';
   if (e.code === 3 || /execution reverted|revert/i.test(msg))
     return new RpcRevertError(msg, e.code, e.data);
-  if (e.code === -32005 || e.code === -32016 || /rate.?limit|too many|limit exceeded/i.test(msg))
+  // Node overload ("failure to submit eth_call to thread pool: queue size exceeded") is the same
+  // class: the node refused for load, not for the request.
+  if (
+    e.code === -32005 ||
+    e.code === -32016 ||
+    /rate.?limit|too many|limit exceeded|queue size exceeded/i.test(msg)
+  )
     return new RpcRateLimitError(msg, e.code, e.data);
   return new RpcError(msg, e.code, e.data);
 }
@@ -232,6 +238,10 @@ export function httpTransport(
         (m.startsWith('eth_send') || m.startsWith('mev_') || m === 'eth_getTransactionCount')
       );
     });
+  const throttled = (json: RpcResponse | RpcResponse[]): boolean =>
+    (Array.isArray(json) ? json : [json]).some(
+      (r) => r?.error !== undefined && rpcErr(r.error) instanceof RpcRateLimitError,
+    );
   async function post(body: unknown): Promise<RpcResponse> {
     let last: unknown;
     const first = !endpoints.length || pinned(body) ? 0 : start++ % endpoints.length;
@@ -247,7 +257,12 @@ export function httpTransport(
           attempt--; // a verdict, not a flake: no backoff, no attempt spent
           continue;
         }
-        return await fetchRpc(url, body);
+        const json = await fetchRpc(url, body);
+        // An in-band rate-limit/overload error (HTTP 200) is retried like a 429. Reads only: a
+        // send is never re-posted. The last attempt hands the error to its caller.
+        if (attempt < retries && !pinned(body) && throttled(json))
+          throw new RpcRateLimitError('in-band rate limit', 429);
+        return json;
       } catch (e) {
         last = e;
         // A plain RpcError here is a 400 verdict: retrying cannot change it.

@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { privateKeyProvider, privateKeyToAddress } from './client';
 import { ethCall } from './rpc';
 import { send } from './send';
-import { RpcNetworkError, RpcRevertError, RpcTimeoutError, httpTransport } from './transport';
+import {
+  RpcNetworkError,
+  RpcRateLimitError,
+  RpcRevertError,
+  RpcTimeoutError,
+  httpTransport,
+} from './transport';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -125,6 +131,62 @@ describe('httpTransport resilience', () => {
     const p = httpTransport('http://rpc', { retryDelay: 1 });
     expect(await p.request({ method: 'eth_call', params: [] })).toBe('0xok');
     expect(n).toBe(2);
+  });
+
+  // HTTP 200 carrying a node-overload error (Monad: thread pool queue full) is retried like a 429.
+  const overload = (id?: number) =>
+    new Response(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        error: {
+          code: -32603,
+          message: 'failure to submit eth_call to thread pool: queue size exceeded',
+        },
+      }),
+      { status: 200 },
+    );
+
+  test('retries an in-band node overload on a read', async () => {
+    let n = 0;
+    useFetch(async (_url, init) => {
+      const body = jsonBody(init) as MockRequest;
+      if (body.method === 'eth_chainId') return ok(body);
+      return n++ === 0 ? overload(body.id) : ok(body);
+    });
+    const p = httpTransport('http://rpc', { retryDelay: 1 });
+    expect(await p.request({ method: 'eth_call', params: [] })).toBe('0xok');
+    expect(n).toBe(2);
+  });
+
+  test('a persistent in-band overload surfaces RpcRateLimitError after the retries', async () => {
+    let n = 0;
+    useFetch(async (_url, init) => {
+      const body = jsonBody(init) as MockRequest;
+      if (body.method === 'eth_chainId') return ok(body);
+      n++;
+      return overload(body.id);
+    });
+    const p = httpTransport('http://rpc', { retryDelay: 1, retries: 2 });
+    await expect(p.request({ method: 'eth_call', params: [] })).rejects.toBeInstanceOf(
+      RpcRateLimitError,
+    );
+    expect(n).toBe(3);
+  });
+
+  test('a send answered with an in-band overload is never re-posted', async () => {
+    let n = 0;
+    useFetch(async (_url, init) => {
+      const body = jsonBody(init) as MockRequest;
+      if (body.method === 'eth_chainId') return ok(body);
+      n++;
+      return overload(body.id);
+    });
+    const p = httpTransport('http://rpc', { retryDelay: 1 });
+    await expect(
+      p.request({ method: 'eth_sendRawTransaction', params: ['0x00'] }),
+    ).rejects.toBeInstanceOf(RpcRateLimitError);
+    expect(n).toBe(1);
   });
 
   test('surfaces revert as RpcRevertError (not retried)', async () => {
