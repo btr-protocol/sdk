@@ -240,12 +240,18 @@ export async function getCoverageRatio(
 export type { LiabLeg, SwapLiabilityQuote } from './liability.js';
 export {
   WAD as WAD_F,
+  DARK_EXIT_BAND_BPS,
+  darkCapOk,
+  type ExitMuTerm,
+  type ExitRateCtx,
   exitCap,
+  exitMuTerm,
   exitValue,
   legCoverage,
   liabilitySwapEnabled,
   minLpAmountOut,
   poolSolvency,
+  sameAssetExitRate,
 } from './liability.js';
 export { quoteSwapLiabilityAsync, quoteSwapLiabilityCoreAsync } from './liabilityQuote.js';
 export type { Head, LegLpValue, LegMark } from './lpValue.js';

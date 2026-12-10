@@ -252,6 +252,13 @@ describe('F3: same-asset toll is the settlement (lower-pass) toll', () => {
     expect(r.out).toBe(0);
   });
 
+  test('a preview of 0 is the chain refusing (exitMu == 0): exit-refused, not a zero price', async () => {
+    const [r] = await route(dark(), 'AUDF', 'AUDF', 10_000, { ...BE, previewWithdraw: async () => 0n });
+    expect(r.feasible).toBe(false);
+    expect(r.reason).toBe('exit-refused');
+    expect(r.out).toBe(0);
+  });
+
   test('a degraded pool still refuses a claim larger than the leg owes', async () => {
     const [r] = await route(dark(), 'AUDF', 'AUDF', 2_000_000, {
       ...BE,

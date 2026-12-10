@@ -10,10 +10,12 @@ import {
   claimRate,
   covBitsOf,
   exitCap,
+  exitMuTerm,
   exitValue,
   legCoverage,
   liabilitySwapEnabled,
   minLpAmountOut,
+  sameAssetExitRate,
   poolSolvency,
 } from './liability';
 import {
@@ -103,6 +105,33 @@ describe('the one off-chain replica of pool-level settlement', () => {
     expect(exitValue(1_000, legCoverage(5, 0), 0.95)).toBeCloseTo(950, 9);
     // Unbounded cap: the leg's own c.
     expect(exitValue(1_000, 0.8, Number.POSITIVE_INFINITY)).toBeCloseTo(800, 9);
+  });
+
+  // ColdLPLib.exitMu (e3472d0f :259-283), branch by branch; v15 only moves the band to a limit.
+  test('exitMuTerm mirrors every exitMu branch, refusals included', () => {
+    const inf = Number.POSITIVE_INFINITY;
+    // L = 0 or a healthy bounded cap: the cap, whatever c_leg.
+    expect(exitMuTerm(inf, 0.7, { ok: false, ownMark: false })).toBe('cap');
+    expect(sameAssetExitRate(0.5, 0.97)).toBe(0.97);
+    expect(sameAssetExitRate(1.4, 0.97)).toBe(0.97);
+    // Unbounded cap: c_leg.
+    expect(sameAssetExitRate(0.8, inf, { ok: false })).toBe(0.8);
+    // Degraded, own mark usable: the cap inside the band below lastGoodC, else refused.
+    expect(sameAssetExitRate(0.5, 0.91, { ok: false, lastGoodC: 1 })).toBe(0.91);
+    expect(exitMuTerm(0.5, 0.89, { ok: false, lastGoodC: 1 })).toBe('refused');
+    expect(exitMuTerm(0.5, 0.89, { ok: false, lastGoodC: 0 })).toBe('refused'); // 0 reads 1
+    // v15: a wider band (limit) pays the same cap.
+    expect(exitMuTerm(0.5, 0.89, { ok: false, lastGoodC: 1, darkBandBps: 2_000 })).toBe('cap');
+    // Own mark dark: hooked or hatch closed refuse.
+    const dark = { ok: false, ownMark: false, lastGoodC: 1 };
+    expect(exitMuTerm(0.6, 0.95, { ...dark, hatchOpen: true, hooked: true })).toBe('refused');
+    expect(exitMuTerm(0.6, 0.95, dark)).toBe('refused');
+    // Hatch open: min(c_leg, cap) when c_leg binds (even off the band) or the cap is in the band.
+    expect(sameAssetExitRate(0.6, 0.95, { ...dark, hatchOpen: true })).toBe(0.6);
+    expect(sameAssetExitRate(0.6, 0.7, { ...dark, hatchOpen: true })).toBe(0.6);
+    expect(sameAssetExitRate(1.2, 0.95, { ...dark, hatchOpen: true })).toBe(0.95);
+    expect(exitMuTerm(1.2, 0.7, { ...dark, hatchOpen: true })).toBe('refused');
+    expect(exitValue(1_000, 0.6, 0.95, dark)).toBe(0);
   });
 
   test('the degraded cap is the sweep lower bound min(C_usable, min dark c_k)', () => {
