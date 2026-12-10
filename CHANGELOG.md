@@ -8,6 +8,33 @@ that carries its changes too.
 
 ### Added
 
+- v14 ABI surface (live Monad pool `0xbbbbbbbd…e0C6`, `storageVersion() == 14`): `POOL_ABI` and
+  `ADMIN_ABI` are regenerated from dex-evm main (236ab4fd; `abis.lock.json` chains.143.source) as
+  the union of PoolHot, PoolCold and its facets (ColdAdmin, ColdLP, ColdHooks, ColdRef,
+  PoolMigratorV14) plus linked-library events and errors: `Swap14`, `swapPrepaid`,
+  `swapCoopFlash`, `swapCoop_cd`, `flashLoan`/`flash`, `legEpoch`, `legIdOf`, `getLegs`,
+  `quoteGrossNet`, `poolHalt`, `swapGated`/`depositGated`, `hotGate`, `inSwapGate`. Entries the
+  live code does not answer are dropped (facet-own `*_ADMIN()` getters; the post-v14 class hMax
+  lever). The v12 `Swapped` event is gone. A live test checks every function selector against the
+  deployed hot impl, cold dispatcher and Admin impl.
+- ABI generation `pool-v2-s14` (`ABI_GENERATION`): chain 143 pins every deployed name and bundles
+  all seven (Pool, Admin, Flash regenerated; PoolFactory, AccessControl, LPToken, MarkStore
+  carried unchanged), so no chain-143 read waits on the back serving the generation.
+  `pool-v2-s12e` stays readable as `chains.143.previous` (bundled Pool/Admin/PoolFactory/
+  AccessControl). `abiGenerationOf(storageVersion)` / `GENERATION_OF_STORAGE_VERSION` and
+  `readPoolAbi(provider, pool)` pick the ABI from the pool's own `storageVersion()`.
+- `decodeSwap14(log)`, `isSwap14`, `SWAP14_TOPIC` (`/pool`): the packed v14 swap log (sender, leg
+  ids, spread, amounts, fees, mark/mid, coverage toll); `readLegMap(provider, pool, block)` and
+  `resolveSwap14` map leg ids to tokens through `getLegs()` + `legIdOf`, bracketed by `legEpoch()`.
+  Tested on a real Monad log (`test/fixtures/swap14-monad.json`).
+- `decodeLiabilitySwapped(log)`, `LIABILITY_SWAPPED_TOPIC`: the 8-field v14 event.
+- `FLAGS_V14` (v14 `Asset.flags` layout: 0 HALT, 1 SWAP_ENABLED, 2 FLASH_ENABLED, 3 COOP_ENABLED,
+  4 STALE_GRACE, 5 PEGGED, 6 TOKEN_EXOTIC, 7 CLASS_ROWS, 8 KNEE, 9-12 DEPEG; GATE_SWAPS 1,
+  GATE_DEPOSITS 2), `POOL_HALT_V14` kill bits, `legFlagsV14(word)`,
+  `canSwap(legIn, legOut, {poolHalt, swapGated}, member)` and the live `readSwapGates`.
+- CLI/MCP `leg-flags`, `swap-gates`, `swaps` (chain reads through the v14 ABI and decoder); `abi`
+  answers chain-pinned names from the bundled live generation.
+
 - `decodeCurve(words)` (`/pool`): a curve from its raw header + segment words, as `readCurve` reads
   them and as the back serves them (`/v1/pools/params` `legs.<sym>.curve.words`); null on a zero
   header, zero segments or a short read. Clients price storageVersion 14 pools from served words.
@@ -55,6 +82,12 @@ that carries its changes too.
 
 ### Changed (breaking)
 
+- `ABI_GENERATION` is `pool-v2-s14`; `fetchAbi('Pool', 143)` returns the v14 ABI. Pass
+  `'pool-v2-s12e'` (or use `readPoolAbi`) to decode pre-upgrade history.
+- v12-numbered flag constants whose v14 value differs (`SWAP_ENABLED_BIT`,
+  `LIABILITY_SWAP_ENABLED_BIT`, `SWAP_GATED_BIT`, `DEPOSIT_GATED_BIT`, `FLASH_ENABLED_BIT`, ...) are
+  `@deprecated` aliases, valid on v12 words and `canonicalFlags` folds only; `FLAGS_V13` is a
+  deprecated alias of `FLAGS_V14`.
 - `send()` is the one writer for wallets too: `opts.stack` (a `SendStack`) carries a wallet UI's hooks (EIP-5792 `wallet_sendCalls` bundle with sequential fallback, preflight, per-call `sendOne` given the only `Broadcast`). `batchModeOf`, `canBundle`, `sendCallsParams`, `isBatchRefused`, `strandingNotice` move here from the front.
 - Removed `sendTransaction` (rpc) and `createPrivateKeyClient`/`Client`: use `send(privateKeyProvider(rpcUrl, key, chainId), calls)`.
 - `btrFetchRaw` takes `ApiOpts` (fetch/base/query/body/timeoutMs/signal + `RequestInit` fields),

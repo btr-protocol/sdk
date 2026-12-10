@@ -60,15 +60,17 @@ test('wire requests and URLs carry chain_id; caches separate chain, generation a
   );
 });
 
+// pool-v2-s12e Flash is pinned (chains.143.previous) but not bundled: it is the one chain-143 name
+// that still reaches the wire, and the earlier generation's pin binds it.
 test('wrong generation and content fail closed and never enter cache', async () => {
   let calls = 0;
   globalThis.fetch = (async () => {
     calls++;
     return reply(calls === 1 ? 'wrong' : 'pool-v2-s12e');
   }) as unknown as typeof fetch;
-  await expect(fetchAbi('Flash', 143)).rejects.toThrow('generation');
-  await expect(fetchAbi('Flash', 143)).rejects.toThrow('pin');
-  await expect(fetchAbi('Flash', 143)).rejects.toThrow('pin');
+  await expect(fetchAbi('Flash', 143, 'pool-v2-s12e')).rejects.toThrow('generation');
+  await expect(fetchAbi('Flash', 143, 'pool-v2-s12e')).rejects.toThrow('pin');
+  await expect(fetchAbi('Flash', 143, 'pool-v2-s12e')).rejects.toThrow('pin');
   expect(calls).toBe(3);
   await expect(fetchAbi('Pool', 143, 'pool-v0')).rejects.toThrow('pin');
   await expect(fetchAbi('Pool', -1)).rejects.toThrow('chain');
@@ -76,12 +78,18 @@ test('wrong generation and content fail closed and never enter cache', async () 
 });
 
 test('all deployed artifacts match chain/generation lock pins', async () => {
-  for (const [name, pin] of Object.entries(lock.chains['143'].pins)) {
-    const abi = await Bun.file(
-      new URL(`../../abis/generations/pool-v2-s12e/${name}.json`, import.meta.url),
-    ).json();
-    expect(String(abiHash(abi))).toBe(pin);
-  }
+  const c = lock.chains['143'];
+  const sets: [string, Record<string, string>][] = [
+    [c.generation, c.pins],
+    ...Object.entries(c.previous).map(([g, p]) => [g, p.pins] as [string, Record<string, string>]),
+  ];
+  for (const [generation, pins] of sets)
+    for (const [name, pin] of Object.entries(pins)) {
+      const abi = await Bun.file(
+        new URL(`../../abis/generations/${generation}/${name}.json`, import.meta.url),
+      ).json();
+      expect([generation, name, String(abiHash(abi))]).toEqual([generation, name, pin]);
+    }
 });
 
 test('fetchAbiWithMeta reports the served generation when the header is present', async () => {
@@ -123,6 +131,6 @@ test('fetchAbiWithMeta names the bundled generation without a request', async ()
     throw new Error('bundled ABI went to wire');
   }) as unknown as typeof fetch;
   const meta = await fetchAbiWithMeta('Pool');
-  expect(meta).toMatchObject({ generation: 'pool-v2-s12e', chainId: 143 });
+  expect(meta).toMatchObject({ generation: 'pool-v2-s14', chainId: 143 });
   expect(meta.abi).toBe(await fetchAbi('Pool', 143));
 });

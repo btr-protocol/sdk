@@ -813,3 +813,237 @@ export async function depth(a: Args): Promise<Res> {
     ],
   };
 }
+
+// ── v14 chain reads (storageVersion 14): leg flags, swap gates, Swap14 logs ───────────────────
+
+/** `pool` = registry tag or 0x address, with the registry's symbol for each token. */
+async function poolArg(a: Args, p: string) {
+  const reg = await (await import('../venues/live.js')).fetchRegistry(a.chain, a.o);
+  const hit = reg.pools.find((x) => x.tag === p || x.address.toLowerCase() === p.toLowerCase());
+  if (!hit && !ADDR.test(p)) throw new Error(`unknown pool ${p}: a registry tag or 0x address`);
+  const symOf = new Map(Object.entries(reg.tokens).map(([s, t]) => [t.toLowerCase(), s]));
+  return {
+    address: (hit?.address ?? p) as `0x${string}`,
+    tag: hit?.tag ?? null,
+    sym: (t: string) => symOf.get(t.toLowerCase()) ?? t,
+    token: (s: string) => {
+      if (ADDR.test(s)) return s as `0x${string}`;
+      const t = reg.tokens[s.toUpperCase()];
+      if (!t) throw new Error(`unknown token ${s}`);
+      return t as `0x${string}`;
+    },
+  };
+}
+
+/** One pinned block for a multi-call read (a moving `latest` could straddle a retier). */
+const headBlock = async (prov: ReturnType<typeof rpcProvider>) =>
+  BigInt((await prov.request({ method: 'eth_blockNumber' })) as string);
+
+/** `btr leg-flags <pool>`: every leg's raw v14 flags word, named (FLAGS_V14), plus the pool-wide
+ *  gates and kill bits, at one block. */
+export async function legFlags(a: Args): Promise<Res> {
+  const [{ readLegMap, legFlagsV14, POOL_HALT_V14 }, { POOL_ABI }, { decodeFn, encodeFn }] =
+    await Promise.all([
+      import('../pool/index.js'),
+      import('../abis/Pool.js'),
+      import('../eth/abi.js'),
+    ]);
+  const p = await poolArg(a, a.pos[0]);
+  const prov = rpcProvider(a.chain, a.o);
+  const block = await headBlock(prov);
+  const at = `0x${block.toString(16)}`;
+  const call = async <T>(functionName: string, args: unknown[] = []): Promise<T> =>
+    decodeFn<T>({
+      abi: POOL_ABI,
+      functionName,
+      data: (await prov.request({
+        method: 'eth_call',
+        params: [{ to: p.address, data: encodeFn({ abi: POOL_ABI, functionName, args }) }, at],
+      })) as string,
+    });
+  const legs = await readLegMap(prov, p.address, block);
+  const [halt, swapGated, depositGated] = await Promise.all([
+    call<bigint>('poolHalt'),
+    call<boolean>('swapGated'),
+    call<boolean>('depositGated'),
+  ]);
+  const rows = await Promise.all(
+    [...legs.tokenOf].map(async ([id, token]) => {
+      const flags = Number(await call<bigint>('getRiskFlags', [token]));
+      return { id, token, symbol: p.sym(token), flags, ...legFlagsV14(flags) };
+    }),
+  );
+  rows.sort((x, y) => x.id - y.id);
+  const h = Number(halt);
+  const kills = {
+    flashKill: (h & POOL_HALT_V14.FLASH_KILL) !== 0,
+    coopKill: (h & POOL_HALT_V14.COOP_KILL) !== 0,
+    redirect: (h & POOL_HALT_V14.REDIRECT) !== 0,
+  };
+  const on = (b: boolean) => (b ? 'Y' : '.');
+  return {
+    data: {
+      pool: p.address,
+      tag: p.tag,
+      block: block.toString(),
+      storageVersion: 14,
+      legEpoch: legs.epoch,
+      poolHalt: h,
+      ...kills,
+      swapGated,
+      depositGated,
+      legs: rows,
+    },
+    text: [
+      `${p.tag ?? p.address}  block ${block}  legEpoch ${legs.epoch}  poolHalt ${h}${kills.redirect ? ' REDIRECT' : ''}${kills.coopKill ? ' COOP_KILL' : ''}${kills.flashKill ? ' FLASH_KILL' : ''}  swaps ${swapGated ? 'gated' : 'open'}  deposits ${depositGated ? 'gated' : 'open'}`,
+      ...table(
+        ['ID', 'LEG', 'FLAGS', 'HALT', 'SWAP', 'FLASH', 'COOP', 'GRACE', 'PEG', 'DEPEG'],
+        rows.map((r) => [
+          String(r.id),
+          r.symbol,
+          `0x${r.flags.toString(16)}`,
+          on(r.halted),
+          on(r.swapEnabled),
+          on(r.flashEnabled),
+          on(r.coopEnabled),
+          on(r.staleGrace),
+          on(r.pegged),
+          String(r.depegCode),
+        ]),
+      ),
+    ],
+  };
+}
+
+/** `btr swap-gates <pool> <in> <out> [--caller 0x..]`: whether a public swap passes the v14 gates. */
+export async function swapGates(a: Args): Promise<Res> {
+  const { readSwapGates } = await import('../pool/index.js');
+  const p = await poolArg(a, a.pos[0]);
+  const caller = flag(a, 'caller');
+  if (caller !== undefined && !ADDR.test(caller)) throw new Error('--caller must be a 0x address');
+  const r = await readSwapGates(
+    rpcProvider(a.chain, a.o),
+    p.address,
+    p.token(a.pos[1]),
+    p.token(a.pos[2]),
+    { caller: caller as `0x${string}` | undefined },
+  );
+  return {
+    data: r,
+    text: [
+      `${a.pos[1]} -> ${a.pos[2]}  canSwap ${r.canSwap}  (flags 0x${r.flagsIn.toString(16)} / 0x${r.flagsOut.toString(16)}, poolHalt ${r.poolHalt}, swapGated ${r.swapGated}${caller ? `, member ${r.member}` : ''})`,
+    ],
+  };
+}
+
+/** Max blocks one `swaps` call scans, and the span of one `eth_getLogs`. */
+const SWAPS_MAX_BLOCKS = 1_000n;
+const LOGS_SPAN = 100n;
+
+/** `btr swaps <pool> [--blocks N]`: the last N blocks' `Swap14` logs, decoded and leg ids resolved
+ *  at the window's end (refused when a retier moved the leg epoch inside the window). */
+export async function swaps(a: Args): Promise<Res> {
+  const [{ decodeSwap14, readLegMap, resolveSwap14, SWAP14_TOPIC }, { formatUnits }] =
+    await Promise.all([import('../pool/index.js'), import('../utils/format.js')]);
+  const p = await poolArg(a, a.pos[0]);
+  const n = BigInt(flag(a, 'blocks') ?? '100');
+  if (n <= 0n || n > SWAPS_MAX_BLOCKS)
+    throw new Error(`--blocks must be in 1..${SWAPS_MAX_BLOCKS}`);
+  const prov = rpcProvider(a.chain, a.o);
+  const to = await headBlock(prov);
+  const from = to - n + 1n;
+  const [start, end] = await Promise.all([
+    readLegMap(prov, p.address, from),
+    readLegMap(prov, p.address, to),
+  ]);
+  if (start.epoch !== end.epoch)
+    throw new Error(
+      `legEpoch moved ${start.epoch} -> ${end.epoch} in the window; use fewer --blocks`,
+    );
+  type Log = {
+    topics: `0x${string}`[];
+    data: `0x${string}`;
+    blockNumber: string;
+    transactionHash: string;
+    logIndex: string;
+  };
+  const logs: Log[] = [];
+  for (let lo = from; lo <= to; lo += LOGS_SPAN) {
+    const hi = lo + LOGS_SPAN - 1n < to ? lo + LOGS_SPAN - 1n : to;
+    logs.push(
+      ...((await prov.request({
+        method: 'eth_getLogs',
+        params: [
+          {
+            address: p.address,
+            topics: [SWAP14_TOPIC],
+            fromBlock: `0x${lo.toString(16)}`,
+            toBlock: `0x${hi.toString(16)}`,
+          },
+        ],
+      })) as Log[]),
+    );
+  }
+  const dec = new Map<string, number>();
+  const decimalsOf = async (t: `0x${string}`) => {
+    const k = t.toLowerCase();
+    if (!dec.has(k)) {
+      const { getAsset } = await import('../pool/index.js');
+      dec.set(k, (await getAsset(prov, p.address, t)).decimals);
+    }
+    return dec.get(k) as number;
+  };
+  const rows = [];
+  for (const l of logs) {
+    const s = resolveSwap14(decodeSwap14(l), end);
+    rows.push({
+      block: Number(l.blockNumber),
+      tx: l.transactionHash,
+      logIndex: Number(l.logIndex),
+      symbolIn: p.sym(s.tokenIn),
+      symbolOut: p.sym(s.tokenOut),
+      amountInFmt: formatUnits(s.amountIn, await decimalsOf(s.tokenIn)),
+      amountOutFmt: formatUnits(s.amountOut, await decimalsOf(s.tokenOut)),
+      ...s,
+    });
+  }
+  return {
+    data: {
+      pool: p.address,
+      fromBlock: from.toString(),
+      toBlock: to.toString(),
+      legEpoch: end.epoch,
+      swaps: rows,
+    },
+    text: [
+      `${p.tag ?? p.address}  blocks ${from}..${to}  ${rows.length} Swap14`,
+      ...table(
+        ['BLOCK', 'IN', 'OUT', 'SPREAD PBPS', 'TX'],
+        rows.map((r) => [
+          String(r.block),
+          `${r.amountInFmt} ${r.symbolIn}`,
+          `${r.amountOutFmt} ${r.symbolOut}`,
+          String(r.spreadPbps),
+          r.tx,
+        ]),
+      ),
+    ],
+  };
+}
+
+/** `btr abi <name>`: a name the lock pins on this chain is the bundled, hash-checked ABI of the
+ *  pinned generation (the live v14 surface, even while the back still serves an older one); any
+ *  other name is the back's `/v1/abis/{name}`. */
+export async function abi(a: Args): Promise<Res> {
+  const name = a.pos[0];
+  const lock = (await import('../../abis.lock.json', { with: { type: 'json' } })).default as {
+    chains: Record<string, { generation: string; pins: Record<string, string> }>;
+  };
+  const d = lock.chains[String(a.chain)];
+  const pinned = d && Object.keys(d.pins).find((n) => n.toLowerCase() === name.toLowerCase());
+  if (pinned) {
+    const { fetchAbi } = await import('../abis/fetch.js');
+    return { data: await fetchAbi(pinned, a.chain, d.generation) };
+  }
+  return { data: await (await import('../venues/live.js')).fetchLiveAbi(name, a.o, a.chain) };
+}

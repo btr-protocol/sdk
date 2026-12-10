@@ -84,7 +84,11 @@ const view =
       | 'buildApprove'
       | 'buildDeposit'
       | 'buildWithdraw'
-      | 'buildDebtSwap',
+      | 'buildDebtSwap'
+      | 'legFlags'
+      | 'swapGates'
+      | 'swaps'
+      | 'abi',
   ) =>
   async (a: Args) =>
     (await cmds())[k](a);
@@ -327,12 +331,40 @@ export const TABLE: Cmd[] = [
     kind: 'read',
     run: async (a) => data((await live()).rosterFor(a.chain, a.o)),
   },
+  // ── v14 chain reads ──
+  {
+    name: 'leg-flags',
+    description:
+      'Chain read (storageVersion 14): every leg id, raw flags word named in the v14 layout, pool kill bits and swap/deposit gates',
+    kind: 'read',
+    pos: ['pool'],
+    run: view('legFlags'),
+  },
+  {
+    name: 'swap-gates',
+    description:
+      'Chain read (storageVersion 14): canSwap(in, out) = both legs SWAP_ENABLED and not halted, REDIRECT clear, swap gate open or --caller a member',
+    kind: 'read',
+    pos: ['pool', 'in', 'out'],
+    args: { caller: str('0x caller checked against the swap gate list (default: none)') },
+    run: view('swapGates'),
+  },
+  {
+    name: 'swaps',
+    description:
+      'Chain read (storageVersion 14): Swap14 logs of the last N blocks, decoded, leg ids resolved to tokens',
+    kind: 'read',
+    pos: ['pool'],
+    args: { blocks: str('blocks back from head, 1..1000 (default 100)') },
+    run: view('swaps'),
+  },
   {
     name: 'abi',
-    description: 'ABI JSON for a contract by name (e.g. Pool, Admin)',
+    description:
+      'ABI JSON for a contract by name (e.g. Pool, Admin); names pinned on the chain come from the SDK bundle of the live generation (v14 on Monad)',
     kind: 'read',
     pos: ['name'],
-    run: async (a) => data((await live()).fetchLiveAbi(a.pos[0], a.o, a.chain)),
+    run: view('abi'),
   },
   {
     name: 'abis',
