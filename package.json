@@ -113,6 +113,7 @@
     "format": "bunx biome format --write src",
     "refresh-rpcs": "bun scripts/refresh-rpcs.ts",
     "lint": "bunx biome check src",
+    "ci": "bun install --frozen-lockfile && bun scripts/check-release.ts && bun run typecheck && bun test && bun run lint && bunx jsr@0.16.1 publish --dry-run --allow-slow-types --allow-dirty",
     "test": "bun run fetch-abis && bun test",
     "typecheck": "bun run fetch-abis && bunx tsgo -p tsconfig.json --noEmit",
     "prepublishOnly": "bun run fetch-abis && bun run typecheck && bun test ./src ./test"
