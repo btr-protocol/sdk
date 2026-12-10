@@ -281,8 +281,9 @@ export function httpTransport(
   };
   const done = (p: Pending, r: RpcResponse | undefined) => {
     if (p.key) inflight.delete(p.key);
-    if (r?.error) {
-      const e = rpcErr(r.error);
+    if (!r || r.error) {
+      // No element for this id must not resolve as `undefined` (a silent empty read).
+      const e = r?.error ? rpcErr(r.error) : new RpcError('RPC batch: no response for request');
       p.reject(e);
       for (const w of p.waiters) w.reject(e);
     } else {
@@ -300,6 +301,11 @@ export function httpTransport(
     }));
     try {
       const json = await post(chunk.length === 1 ? reqs[0] : reqs);
+      // A batch answered with ONE top-level object (an error with `id: null`) answers every request.
+      if (!Array.isArray(json) && chunk.length > 1) {
+        for (const p of chunk) done(p, json.error ? json : undefined);
+        return;
+      }
       const arr = Array.isArray(json) ? json : [json];
       const byId = new Map(arr.map((r) => [r.id, r]));
       chunk.forEach((p, k) => done(p, byId.get(reqs[k].id) ?? arr[k]));
