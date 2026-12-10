@@ -693,14 +693,14 @@ describe('market-mint sizing and liability-index conversion', () => {
 /** The chain settles LP entry and exit at POOL-LEVEL C (LED-A); the per-leg haircut these
  *  routes would price does not exist in the contracts. Hub 2M/2M + AUDF/NZDF at mark 1. */
 describe('LP routes settle at pool C, not at a per-leg haircut', () => {
-  test('same-asset exit pays min(c_leg, C): a covered leg in a short pool is capped at C', async () => {
+  test('same-asset exit pays face · C: a covered leg in a short pool pays C', async () => {
     // hub 1.6M/2M, legs 1M/1M: C = 3.6M / 4M = 0.9. AUDF itself is fully covered.
     const r = await rankRedeem([pool('core', { hubRes: 1_600_000 })], 'AUDF', 'AUDF', 5_000, BE);
     underBy(r.best?.out, 4_500);
   });
 
-  test('same-asset exit on a short leg in a whole pool is bounded by the leg, not taxed twice', async () => {
-    // AUDF 0.5M/1M but hub 2.5M/2M: C = (2.5 + 0.5 + 1) / 4 = 1. In-kind delivery = c_leg = 0.5.
+  test('same-asset exit on a short leg in a whole pool pays C, not c_leg (v14)', async () => {
+    // AUDF 0.5M/1M but hub 2.5M/2M: C = (2.5 + 0.5 + 1) / 4 = 1. Pays face · C; c_leg = 0.5 is not read.
     const r = await rankRedeem(
       [pool('core', { audfRes: 500_000, hubRes: 2_500_000 })],
       'AUDF',
@@ -708,7 +708,7 @@ describe('LP routes settle at pool C, not at a per-leg haircut', () => {
       5_000,
       BE,
     );
-    underBy(r.best?.out, 2_500);
+    underBy(r.best?.out, 5_000);
   });
 
   test('cross exit converts face · C and never haircuts the destination leg', async () => {
@@ -728,7 +728,7 @@ describe('LP routes settle at pool C, not at a per-leg haircut', () => {
     const dep = await rankDeposit(dark, 'NZDF', 'NZDF', 5_000, BE);
     expect(dep.best).toBeNull();
     expect(dep.routes[0]?.reason).toBe('feed-unavailable');
-    // Degraded same-asset: min(c_leg, C_lower), C_lower = min(C_usable, dark c_k = 0.6).
+    // Degraded same-asset, own mark usable: C_lower = min(C_usable, dark c_k = 0.6).
     const short = [pool('core', { audfMark: 0, audfRes: 600_000 })];
     const same = await rankRedeem(short, 'NZDF', 'NZDF', 5_000, BE);
     underBy(same.best?.out, 3_000);
