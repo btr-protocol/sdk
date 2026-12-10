@@ -795,8 +795,9 @@ export async function impact(a: Args): Promise<Res> {
     const view = { ...head, v15: false };
     return { data: view, text: Object.entries(view).map(([k, v]) => `${k.padEnd(12)}${v}`) };
   }
-  const [leg, bump, blk] = await Promise.all([
+  const [leg, marks, bump, blk] = await Promise.all([
     S.readLegV14(prov, pool, t.address as `0x${string}`),
+    S.readMarks(prov, pool, t.address as `0x${string}`),
     S.readBumpState(prov, pool),
     prov.request({ method: 'eth_getBlockByNumber', params: ['latest', false] }) as Promise<{
       timestamp: string;
@@ -805,17 +806,23 @@ export async function impact(a: Args): Promise<Res> {
   const now = BigInt(blk.timestamp);
   const p = I.impactParams(leg.impactC3);
   const { m, neg } = I.impactDecayed(leg.impactC3, now);
+  const disp = I.impactDisp(
+    BigInt(marks.primary.sigmaPbps),
+    BigInt(leg.vegaBps),
+    BigInt(leg.minDispersionPbps),
+  );
   const push = (out: boolean) => (bump ? B.legBump(bump, leg, out, now).b.toString() : '0');
   const view = {
     ...head,
     v15: true,
     armed: p.a !== 0,
-    params: `A ${p.a} LAM ${p.lam} CAP ${p.cap} H ${p.h} DZ ${p.dz} SB ${p.sb} SW ${p.sw} UA ${p.ua}`,
+    params: `A ${p.a} LAM ${p.lam} CAP ${p.cap} H ${p.h} DZ ${p.dz} KB ${p.kb} SW ${p.sw} UA ${p.ua}`,
     dPpm: (neg ? -m : m).toString(),
     tD: ((leg.impactC3 >> I.C3_IMP_TD) & 0xffffffffn).toString(),
     now: now.toString(),
     armLag: ((leg.impactC3 >> I.C3_IMP_AL) & 0xffn).toString(),
-    swapBumpBps: String(I.swapBumpAdj(10_000n, leg.impactC3, now)),
+    dispPbps: disp.toString(),
+    swapBumpPbps: String(I.swapBumpAdj(I.IMPACT_Q, leg.impactC3, now, disp)),
     pushBumpBpsOut: push(true),
     pushBumpBpsIn: push(false),
   };

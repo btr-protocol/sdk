@@ -4,18 +4,22 @@
 
 ### Added
 
-- v15 pricing laws as exact bigint mirrors of dex-evm feat/v15-rc (`/pool`): `impactStep`
-  (`ImpactFloorLib.step` with the swap-armed bump and the coop flag, asserted against the 38
-  contract vectors and 33 swap-bump rows evaluated by the contract), `impactBump` (`_bump`),
-  `impactParams` (A..DZ, SB, SW, UA of the u96 params), `impactDecayed`, `impactSize`,
-  `impactEdgeOut`, `swapBumpAdj` (the bump a public swap pays now, from the AL arm lag at C3
-  @240); the push toll bump `bumpToll` / `legBump` / `bumpBpsAt` / `entryOf` / `tollOf`
-  (`TollBumpLib`).
+- v15 pricing laws as exact bigint mirrors of dex-evm (`/pool`): `impactStep`
+  (`ImpactFloorLib.step` with the swap-armed bump and the coop flag; floor asserted against the
+  contract vectors), `impactBump` (`_bump`), `impactParams` (A..DZ, KB, SW, UA of the u96 params),
+  `impactDecayed`, `impactSize`, `impactEdgeOut`, `impactDisp` (disp_live: minDisp + σ·vega/1e4,
+  capped at MAXD), `swapBumpAdj` (the bump a public swap pays now, from the AL arm lag at C3 @240);
+  the push toll bump `bumpToll` / `legBump` / `bumpBpsAt` / `entryOf` / `tollOf` (`TollBumpLib`).
+- Swap bump law D-057/D-058 (feat/v15-arm-on-D): arms when the leg's carried displacement after
+  the swap |D'| ≥ UA (split slices across pairs and senders add up, opposite flow nets, H decays),
+  and pays ⌈mark·kB·disp_live·(SW − dt) / (SW·20·1e6)⌉ instead of a fixed SB bps: kB per leg in
+  the former SB byte, 0.05× units (`IMPACT_MAX_KB` 100 = 5×). `impactStep` and `swapBumpAdj` take
+  `disp`.
 - v15 detection from chain: layout tag 15 (`storageVersion() == 14`) reads as layout 14 with
   `isV15Layout(info)`; `readBumpState` (S_BUMP_AT/LANES/CLS_E + LANE_CLS at one block, null before
   v15); `LegV14.impactC3` (C3; bits 88.. cleared on a tag-14 pool).
-- CLI/MCP `impact <pool-tag> <SYMBOL>`: a leg's impact params, decayed D, swap arm lag, live swap
-  and push bumps.
+- CLI/MCP `impact <pool-tag> <SYMBOL>`: a leg's impact params, decayed D, swap arm lag, disp_live,
+  live swap bump (pbps) and push bumps.
 
 ## 0.9.0 - 2026-12-08
 

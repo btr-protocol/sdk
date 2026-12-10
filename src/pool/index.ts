@@ -280,9 +280,11 @@ export {
 export type { ImpactParams } from './impactFloor.js';
 export {
   C3_IMP_AL,
+  IMPACT_MAX_KB,
   IMPACT_Q,
   impactBump,
   impactDecayed,
+  impactDisp,
   impactEdgeOut,
   impactParams,
   impactSize,
