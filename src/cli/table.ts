@@ -343,10 +343,12 @@ export const TABLE: Cmd[] = [
   {
     name: 'swap-gates',
     description:
-      'Chain read (storageVersion 14): canSwap(in, out) = both legs SWAP_ENABLED and not halted, REDIRECT clear, swap gate open or --caller a member',
+      'Chain read (storageVersion 14): canSwap(in, out) = both legs SWAP_ENABLED and not halted, swap gate open or --caller a member (hot gate or swapGate list); REDIRECT reroutes, no refusal',
     kind: 'read',
     pos: ['pool', 'in', 'out'],
-    args: { caller: str('0x caller checked against the swap gate list (default: none)') },
+    args: {
+      caller: str('0x caller checked against the hot gate and swap gate list (default: none)'),
+    },
     run: view('swapGates'),
   },
   {

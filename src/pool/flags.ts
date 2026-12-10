@@ -92,8 +92,8 @@ export function canonicalFlags(
 // ─────────────────────────────────────────────────────────────
 
 /** `poolHalt()` kill bits of a v14 pool (dex-evm `LayoutV14Lib.HALT_*`): FLASH_KILL closes both
- *  flash doors and the coop flash-swap, COOP_KILL every coop door, REDIRECT every hot swap door
- *  (the pool-wide kill switch). */
+ *  flash doors and the coop flash-swap, COOP_KILL every coop door. REDIRECT sends every hot swap
+ *  entry on to its ColdRef twin, which runs the same leg and swap gates: a reroute, not a refusal. */
 export const POOL_HALT_V14 = { FLASH_KILL: 1, COOP_KILL: 2, REDIRECT: 4 } as const;
 
 /** The pool-wide state a v14 swap check reads beside the two leg words. */
@@ -139,10 +139,12 @@ export function legFlagsV14(word: number): LegFlagsV14 {
 }
 
 /**
- * Whether a public swap `legIn -> legOut` passes a v14 pool's gates, from the two raw leg words:
+ * Whether a `swap_qe` `legIn -> legOut` passes a v14 pool's gates, from the two raw leg words:
  * both legs SWAP_ENABLED and not halted (`SwapKernel` checks `HALT_MASK | SWAP_ENABLED_BIT` on
- * each), the pool's REDIRECT kill clear, and the swap gate open or `member` in its `swapGate` list.
- * Gates only: a quote can still refuse on price, staleness or coverage.
+ * each), and the swap gate open or `member` (hot gate or `swapGate` list, `LY.isSwapMember`).
+ * REDIRECT does not refuse (the ColdRef twin runs the same gates). Gates only: a quote can still
+ * refuse on price, staleness or coverage, and `swapPrepaid` also refuses TOKEN_EXOTIC and
+ * open-flash-window legs.
  */
 export function canSwap(
   legIn: number,
@@ -152,10 +154,5 @@ export function canSwap(
 ): boolean {
   const open = (w: number) =>
     (w & (FLAGS_V14.HALT_MASK | FLAGS_V14.SWAP_ENABLED_BIT)) === FLAGS_V14.SWAP_ENABLED_BIT;
-  return (
-    open(legIn) &&
-    open(legOut) &&
-    (pool.poolHalt & POOL_HALT_V14.REDIRECT) === 0 &&
-    (!pool.swapGated || member)
-  );
+  return open(legIn) && open(legOut) && (!pool.swapGated || member);
 }

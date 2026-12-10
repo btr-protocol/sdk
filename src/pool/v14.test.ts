@@ -155,14 +155,14 @@ describe('v14 flags', () => {
     expect(() => legFlagsV14(1 << 13)).toThrow('not a v14 flags word');
   });
 
-  test('canSwap = both legs SWAP_ENABLED and unhalted, REDIRECT clear, gate open or member', () => {
+  test('canSwap = both legs SWAP_ENABLED and unhalted, gate open or member; REDIRECT no refusal', () => {
     const OPEN = FLAGS_V14.SWAP_ENABLED_BIT;
     const free = { poolHalt: 0, swapGated: false };
     expect(canSwap(OPEN, OPEN, free)).toBe(true);
     expect(canSwap(OPEN, 0, free)).toBe(false);
     expect(canSwap(OPEN | FLAGS_V14.HALT_BIT, OPEN, free)).toBe(false);
-    expect(canSwap(OPEN, OPEN, { poolHalt: POOL_HALT_V14.REDIRECT, swapGated: false })).toBe(false);
-    // FLASH_KILL / COOP_KILL leave the public swap door open
+    // REDIRECT reroutes to the ColdRef twin (same gates); FLASH_KILL / COOP_KILL leave swap_qe open
+    expect(canSwap(OPEN, OPEN, { poolHalt: POOL_HALT_V14.REDIRECT, swapGated: false })).toBe(true);
     expect(
       canSwap(OPEN, OPEN, {
         poolHalt: POOL_HALT_V14.FLASH_KILL | POOL_HALT_V14.COOP_KILL,
@@ -207,6 +207,7 @@ function pool(answers: Record<string, Answer>, seen: string[] = []): Eip1193Prov
   };
 }
 const tokens = Object.values(fixture.legs.tokenOf) as Address[];
+const ZERO = '0x0000000000000000000000000000000000000000' as Address;
 const idOfArg = (arg: Hex) =>
   tokens.findIndex((t) => t.toLowerCase() === `0x${arg.slice(-40)}`.toLowerCase());
 
@@ -245,11 +246,33 @@ describe('readers', () => {
       poolHalt: () => [0n],
       swapGated: () => [true],
       inSwapGate: () => [true],
+      hotGate: () => [[ZERO, ZERO, ZERO, ZERO]],
     });
     const caller = '0x0000000000000000000000000000000000000001' as Address;
     const r = await readSwapGates(p, POOL, tokens[0], tokens[1], { caller });
     expect(r).toMatchObject({ canSwap: true, member: true, swapGated: true, flagsIn: 2 });
     expect((await readSwapGates(p, POOL, tokens[0], tokens[1])).canSwap).toBe(false);
+  });
+
+  test('readSwapGates counts a hot-gate-only caller as a member', async () => {
+    const caller = '0x00000000000000000000000000000000000000aA' as Address;
+    const gates = (hot: Address[]) =>
+      pool({
+        storageVersion: () => [14n],
+        getRiskFlags: () => [BigInt(FLAGS_V14.SWAP_ENABLED_BIT)],
+        poolHalt: () => [0n],
+        swapGated: () => [true],
+        inSwapGate: () => [false],
+        hotGate: () => [hot],
+      });
+    const r = await readSwapGates(gates([ZERO, caller, ZERO, ZERO]), POOL, tokens[0], tokens[1], {
+      caller,
+    });
+    expect(r).toMatchObject({ member: true, canSwap: true });
+    const out = await readSwapGates(gates([ZERO, ZERO, ZERO, ZERO]), POOL, tokens[0], tokens[1], {
+      caller,
+    });
+    expect(out).toMatchObject({ member: false, canSwap: false });
   });
 
   test('readPoolAbi picks the bundled generation by storageVersion', async () => {

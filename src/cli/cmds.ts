@@ -936,7 +936,8 @@ export async function swapGates(a: Args): Promise<Res> {
   };
 }
 
-/** Max blocks one `swaps` call scans, and the span of one `eth_getLogs`. */
+/** Max blocks one `swaps` call scans, and the span of one `eth_getLogs`. Live tail only (relay
+ *  RPC); longer history goes through HyperSync, not this command. */
 const SWAPS_MAX_BLOCKS = 1_000n;
 const LOGS_SPAN = 100n;
 
