@@ -22,6 +22,9 @@ import {
   quoteSwapLiabilityCoreAsync,
 } from './liabilityQuote';
 
+// Captured at load: an afterEach restores it (undefined would break later files' live reads).
+const realFetch = globalThis.fetch;
+
 const legOf = (symbol: string, reserves: number, liabilities: number) => ({
   symbol,
   reserves,
@@ -331,8 +334,7 @@ describe('quoteSwapLiabilityAsync (backend POST /v1/quote-path)', () => {
       // Half of ONE 40 pbps path spread. Two summed leg quotes would have landed at 0.4.
       expect(q?.convSpreadBps).toBeCloseTo(40 / 100 / 2, 9);
     } finally {
-      // @ts-expect-error restore the real fetch
-      globalThis.fetch = undefined;
+      globalThis.fetch = realFetch;
     }
   });
 
@@ -352,8 +354,7 @@ describe('quoteSwapLiabilityAsync (backend POST /v1/quote-path)', () => {
       expect(q?.haircutIn).toBe(0);
       expect(q?.fairIn).toBe(10_000);
     } finally {
-      // @ts-expect-error restore the real fetch
-      globalThis.fetch = undefined;
+      globalThis.fetch = realFetch;
     }
   });
 });
@@ -445,8 +446,7 @@ describe('backendConvert: one pool-shaped /quote-path per pair', () => {
         },
       };
     } finally {
-      // @ts-expect-error restore the real fetch
-      globalThis.fetch = undefined;
+      globalThis.fetch = realFetch;
     }
   };
 

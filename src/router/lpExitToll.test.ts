@@ -17,6 +17,9 @@ import {
 import { solvencyGate } from './lpRoutes.js';
 import type { NamedPool } from './route.js';
 
+// Captured at load: an afterEach restores it (undefined would break later files' live reads).
+const realFetch = globalThis.fetch;
+
 const SIG = sigmaSeed('stable');
 const WAD = 10n ** 18n;
 const WAD_HEX = `0x${WAD.toString(16)}`;
@@ -99,8 +102,7 @@ function stub(
 const ALL: ('debit_toll' | 'credit_toll')[] = ['debit_toll', 'credit_toll'];
 
 afterEach(() => {
-  // @ts-expect-error restore the real fetch
-  globalThis.fetch = undefined;
+  globalThis.fetch = realFetch;
 });
 
 const route = async (p: NamedPool, from: string, to: string, lp: number, opts = BE) =>

@@ -4,6 +4,9 @@ import { aggregateDepthCurvesAsync } from '../router/depth.js';
 import { buildLeg } from './aimm.js';
 import { STABLE_PROFILE, sigmaSeed } from './profiles';
 
+// Captured at load: an afterEach restores it (undefined would break later files' live reads).
+const realFetch = globalThis.fetch;
+
 describe('aggregateDepthCurvesAsync (backend SSOT)', () => {
   const wire = {
     mark: 1,
@@ -17,8 +20,7 @@ describe('aggregateDepthCurvesAsync (backend SSOT)', () => {
   };
 
   afterEach(() => {
-    // @ts-expect-error restore the real fetch
-    globalThis.fetch = undefined;
+    globalThis.fetch = realFetch;
   });
 
   test('async variant POSTs /depth and returns the wire book', async () => {

@@ -3,6 +3,9 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { aggregateDepthCurvesAsync, aggregatePairDepthAsync } from '../router/depth.js';
 import type { NamedPool } from '../router/route.js';
 
+// Captured at load: an afterEach restores it (undefined would break later files' live reads).
+const realFetch = globalThis.fetch;
+
 const wire = {
   mark: 1,
   mid: 1.0001,
@@ -25,8 +28,7 @@ const pools = (): NamedPool[] => [
 ];
 
 afterEach(() => {
-  // @ts-expect-error restore the real fetch
-  globalThis.fetch = undefined;
+  globalThis.fetch = realFetch;
 });
 
 describe('aggregatePairDepthAsync', () => {

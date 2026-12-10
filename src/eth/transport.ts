@@ -240,7 +240,7 @@ export function httpTransport(
     });
   const throttled = (json: RpcResponse | RpcResponse[]): boolean =>
     (Array.isArray(json) ? json : [json]).some(
-      (r) => r?.error !== undefined && rpcErr(r.error) instanceof RpcRateLimitError,
+      (r) => !!r?.error && rpcErr(r.error) instanceof RpcRateLimitError,
     );
   async function post(body: unknown): Promise<RpcResponse> {
     let last: unknown;

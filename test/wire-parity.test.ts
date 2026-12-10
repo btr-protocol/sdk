@@ -6,6 +6,9 @@ import { routeAsync } from '../src/amm/aimm.js';
 import { backendConvert } from '../src/pool/liabilityQuote.js';
 import { hexToF64, rankDeposit, toRawHex, wirePlanToSwap } from '../src/router/lpRoutes.js';
 
+// Captured at load: an afterEach restores it (undefined would break later files' live reads).
+const realFetch = globalThis.fetch;
+
 describe('wire codec', () => {
   test('hexToF64/toRawHex round-trip token units', () => {
     expect(hexToF64(toRawHex(5_000, 6), 6)).toBeCloseTo(5_000, 6);
@@ -117,8 +120,7 @@ describe('outage vs no-liquidity', () => {
     globalThis.fetch = async () => ({ ok: false, status: 500, headers: new Headers(), text: async () => JSON.stringify(({})) });
   });
   afterEach(() => {
-    // @ts-expect-error restore the real fetch
-    globalThis.fetch = undefined;
+    globalThis.fetch = realFetch;
   });
   test('a 500 from /route surfaces backend-error, never a silent null', async () => {
     const { STABLE_PROFILE, sigmaSeed } = await import('../src/amm/profiles.js');
