@@ -110,6 +110,26 @@ export interface YieldRates {
    *  a hook cleared inside the window; false with null or 0 = "No hook". null = the hook read failed
    *  (or an older back's roster stub): unknown, never "No hook". */
   hooked: boolean | null;
+  /** How `apy` compounds: `measured` = the span's return, `forwardDaily` = the forward APR daily
+   *  (a span under a day, or a venue spot hook rate in this scope). null when `apy` is. Absent on an
+   *  older back. */
+  apyBasis?: 'measured' | 'forwardDaily' | null;
+}
+
+/** A leg with no known `apr`, named in its rollup (`pool/asset` at protocol scope). */
+export interface AprMissing {
+  asset: string;
+  /** `read_failed`, `venue_unsupported` or `unsampled`. */
+  reason: string;
+}
+
+/** Pool and protocol rollups: how much of the scope `apr` covers. Absent on an older back. */
+export interface AprCoverage {
+  aprKnownLegs?: number;
+  aprTotalLegs?: number;
+  /** `apr` blended over the known legs only; null when none is known. */
+  aprPartial?: number | null;
+  missing?: AprMissing[];
 }
 
 /** Minimum shape required to display yield without fabricating totals. */
@@ -130,6 +150,14 @@ export interface AssetYield {
   hookYieldUsd?: number | null;
   /** Some interval was skipped (gap, no mark): `hookYieldUsd` understates. */
   hookYieldPartial?: boolean;
+  /** Why the hook rate is unknown on a hooked leg (`read_failed`, `venue_unsupported`, `unsampled`). */
+  hookRateReason?: string | null;
+  /** Where the hook rate came from: `realized` (NAV history) or `venue_spot` (live forward rate). */
+  hookRateSource?: 'realized' | 'venue_spot' | null;
+  /** The base the fee/toll rates annualize over: `window`, or `floor24h` for a leg under a day old. */
+  feeBasis?: 'window' | 'floor24h' | null;
+  /** Why `apr` is unknown (`null` when known). */
+  aprReason?: string | null;
 }
 
 /** A yield-hook leg's on-chain buffer curve. Amounts in token units, rates in bps. */
@@ -149,12 +177,16 @@ export interface HookCurve {
 export interface AssetProtocolMetrics extends AprLegs, AssetYield {
   symbol: string;
   token: string | null;
-  strategyId: string;
+  /** @deprecated Not served by `/v1/summary`; a front-side roster stub only. */
+  strategyId?: string;
+  /** The back's risk tier: `stable` legs run near-empty by design. Absent on an older back. */
+  tier?: 'stable' | 'other';
   tvlUsd: number | null;
   volumeUsd: number | null;
   swapCount: number | null;
   coverage: number | null;
-  skew: number | null;
+  /** @deprecated Not served by `/v1/summary`. */
+  skew?: number | null;
   utilization: number | null;
   deployedRatio: number | null;
   deployedUsd?: number | null;
@@ -168,16 +200,107 @@ export interface AssetProtocolMetrics extends AprLegs, AssetYield {
   hookCurve?: HookCurve | null;
 }
 
-export interface PoolProtocolMetrics extends AprLegs {
+/** One directed routing pair: pool-in symbol to pool-out symbol. An unpriced swap is counted, its
+ *  volume is null. */
+export interface RoutePair {
+  in: string;
+  out: string;
+  volumeUsd: number | null;
+  swaps: number;
+  unpricedSwaps: number;
+  lpFeesUsd: number | null;
+  protoFeesUsd: number | null;
+  tollUsd: number | null;
+}
+
+/** Markout at one horizon, bp, LP view (+ = LP gained). `n` = swaps with a value, `eligible` = the
+ *  scope's swaps, so a thin horizon reads as thin. */
+export interface MarkoutHorizon {
+  p50: number | null;
+  vw: number | null;
+  p05: number | null;
+  /** Adverse selection, USD (markout drift). */
+  asUsd: number | null;
+  /** @deprecated Same value as `asUsd`. */
+  driftUsd: number | null;
+  n: number;
+  eligible: number;
+  /** The single worst swap; null when its read failed. Absent when the horizon has no sample. */
+  min?: { bps: number; tx: string } | null;
+  /** The measured window after the fill, ms `[lo, hi]`, and why (block-time resolution, tick cadence). */
+  windowMs: [number, number];
+  reason: string;
+}
+
+/** A scope's markout. Horizons are keyed `h<seconds>` (`h0` = the lag itself). */
+export type RiskMarkout = {
+  swaps: number;
+  unmeasured: number;
+  /** |ref(t0) - mark(t0)| / ref, bp. */
+  lagBps: { p50: number | null; vw: number | null };
+  /** `drift` is deprecated, the same value as `as`. */
+  pnlUsd: { lag: number | null; as: number | null; drift: number | null };
+  /** `markoutLead` only: per asset, the lead source that served it. */
+  refs?: Record<string, unknown>[];
+} & { [h: `h${number}`]: MarkoutHorizon };
+
+type ByTier<T> = { stable: T; other: T };
+
+/** One mark-lag horizon of `markLagLead.assets[i]`. */
+export interface MarkLagHorizon {
+  n: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  reverted: number;
+  pending: number;
+  pendingMaxAgeMs: number | null;
+}
+
+/** `/v1/summary` `pools[i].risk` and `riskTotal`. The block is null when its read missed. */
+export interface RiskSummary {
+  coverage: number | null;
+  minLegCoverage: number | null;
+  legsBelowPar: number;
+  legs: number;
+  deployedRatio: number | null;
+  deployedUsd: number | null;
+  tvlUsd: number | null;
+  /** Marked legs per tier: the denominator of `legsBelowParByTier`. */
+  legsByTier: ByTier<number>;
+  legsBelowParByTier: ByTier<number>;
+  minLegCoverageByTier: ByTier<number | null>;
+  /** Mean worst-leg gap under par per tier, bp; null = no leg of that tier. */
+  worstShortfallBps: ByTier<number | null>;
+  absSkewBps: { lw: number | null; median: number | null } | null;
+  oracleAgeSec: { p50: number | null; p95: number | null; max: number | null } | null;
+  /** Null when the window has no markout. */
+  markout: RiskMarkout | null;
+  /** The same against the lead venue; null without a lead read. */
+  markoutLead: RiskMarkout | null;
+  /** `riskTotal` only. */
+  markLagLead?: {
+    definition: string;
+    assets: { feed: string; src: string | null; h1: MarkLagHorizon; h24: MarkLagHorizon }[];
+  } | null;
+  /** `riskTotal` only. */
+  windowMs?: number;
+  /** `riskTotal` only. */
+  asOf?: number;
+}
+
+export interface PoolProtocolMetrics extends AprLegs, AprCoverage {
   tag: string;
   address: string;
   label?: string;
   tvlUsd: number | null;
   volumeUsd: number | null;
   swapCount: number | null;
-  coverageAvg: number | null;
-  skew: number | null;
-  utilization: number | null;
+  /** @deprecated Not served: the front aggregates coverage from `assets` (or `risk.coverage`). */
+  coverageAvg?: number | null;
+  /** @deprecated Not served by `/v1/summary`. */
+  skew?: number | null;
+  /** @deprecated Not served by `/v1/summary`. */
+  utilization?: number | null;
   deployedRatio: number | null;
   deployedUsd?: number | null;
   lpFeesUsd: number | null;
@@ -192,10 +315,20 @@ export interface PoolProtocolMetrics extends AprLegs {
   feesUsd?: number | null;
   revenueUsd?: number | null;
   protocolSharePct?: number | null;
+  /** Retired generations are `superseded` and read-only. Absent on an older back. */
+  status?: string;
+  generation?: string | null;
+  readOnly?: boolean;
+  /** Every scoped leg (the pool's own routing). Empty in `previous`. */
+  routes?: RoutePair[];
+  /** Hop 0 only: the protocol's routing, one row per user route. Empty in `previous`. */
+  routesOrigin?: RoutePair[];
+  /** Absent in `previous`; null when the risk read missed. */
+  risk?: RiskSummary | null;
   assets: AssetProtocolMetrics[];
 }
 
-export interface ProtocolKpis extends YieldRates {
+export interface ProtocolKpis extends YieldRates, AprCoverage {
   tvlUsd: number | null;
   volumeUsd: number | null;
   swapCount: number | null;
@@ -211,8 +344,10 @@ export interface ProtocolKpis extends YieldRates {
    *  figures (`volumeUsd`, fees, `swapCount`) are complete up to it; `asOf` is only the build
    *  time. Null until the indexer's first commit; absent from a back that predates it. */
   swapsClosedThroughMs?: number | null;
-  coverageAvg: number | null;
-  utilization: number | null;
+  /** @deprecated Not served: aggregate coverage from the legs (or `riskTotal.coverage`). */
+  coverageAvg?: number | null;
+  /** @deprecated Not served by `/v1/summary`. */
+  utilization?: number | null;
   deployedRatio: number | null;
   deployedUsd?: number | null;
 }
@@ -228,8 +363,12 @@ export interface ProtocolMetricsSummary {
   asOf: number;
   source: MetricsSource;
   stale: boolean;
+  /** Age of the stale cache any input came from; null when every input is fresh. Absent on an older back. */
+  staleAgeMs?: number | null;
   protocol: ProtocolKpis;
   pools: PoolProtocolMetrics[];
+  /** Protocol-wide risk block; null when the risk read missed. Absent on an older back. */
+  riskTotal?: RiskSummary | null;
   /** The same figures over the equal window that ended one window ago (`asOf` = its end), for
    *  deltas. Null when the store could not answer it. No `hookCurve`, no `oracleAgeSec`. */
   previous?: {
@@ -288,58 +427,96 @@ export interface ProtocolLiquidityHistory {
   buckets: LiquidityFlowBucket[];
 }
 
-/** `Asset.flags`, decoded by the back one name per bit. */
-interface LegFlags {
+/** `Asset.flags`, decoded by the back one name per bit under the pool's layout. */
+export interface LegFlags {
   raw: number;
-  /** `HALT_BIT`: raised by the guardian, the owner or the pool's seat. */
+  /** The layout's whole halt mask: raised by the guardian, the owner or the pool's seat. */
   halted: boolean;
-  haltAnchor: boolean;
+  /** v1's anchor-halt bit; null on v10/v14, where the layout has none. */
+  anchorHalt: boolean | null;
+  knee: boolean;
   swaps: boolean;
+  /** `SWAP_GATED`: `swap` refuses a perm-less caller. */
+  swapGated: boolean;
+  coop: boolean;
   liabilitySwaps: boolean;
   flash: boolean;
   exotic: boolean;
   depositGated: boolean;
+  pegged: boolean;
+  /** The leg prices same-family pairs off `getClassRisk` rows. */
+  classRows: boolean;
 }
+
+/** One `getClassRisk` row, keyed by counterparty family in `LegRiskParams.classRows`. */
+export interface ClassRiskRow {
+  pack: number;
+  kappaCovBps: number;
+  /** null where the layout's row carries no band. */
+  refBandBps: number | null;
+  minFeePbps: number;
+}
+
+type GateState = 'ok' | 'paused' | 'stale' | 'dead' | 'uncertain' | 'unreadable';
 
 /** One leg's live risk parameters, in display units (bps, whole tokens). Null = not read. */
 export interface LegRiskParams {
   token: string;
+  /** The anchor leg's symbol (its address when unlisted); null on the base leg. */
+  anchor: string | null;
   curve: {
     id: number;
     preset: string | null;
     segments: number | null;
     dispRefBps: number | null;
     wall: boolean | null;
+    /** The curve's raw storage words (hex); null when unread. */
+    words: string[] | null;
   };
   minFeeBps: number;
   minDispBps: number;
   vegaBps: number;
+  /** Negative-side coverage slope (v1: the class row's `kappaCovBps`). */
   kappaBps: number;
-  /** Keeper push trigger from the density fit; null without a fit row. */
+  /** Packed coverage and knee words, and their decode; null on a v1 layout. */
+  covBits: number | null;
+  kneeBits: number | null;
+  covMinBps: number | null;
+  covTargetBps: number | null;
+  covFlatBps: number | null;
+  covMaxBps: number | null;
+  kappaPosBps: number | null;
+  kneeCovBps: number | null;
+  kappaKneeBps: number | null;
+  /** Keeper push trigger from the density fit; null without a fresh fit row. */
   fitThetaBps: number | null;
   /** Whole base tokens; null = uncapped. */
   depositCap: number | null;
   /** 0 = off. */
   maxLiabWeightBps: number;
   minLiquidity: number;
+  /** `minLiquidity` in native raw units, hex: the wire pricer's input. */
+  minLiquidityRaw: string;
   flags: LegFlags;
+  /** The leg's own class family; null when the class rows did not read. */
+  family: number | null;
+  /** Live `getClassRisk` rows by counterparty family (0 = default), zero rows omitted. Null = unread. */
+  classRows: Record<string, ClassRiskRow> | null;
+  /** The leg is hooked now; null when the hook read failed. */
+  hooked: boolean | null;
   oracle: {
     /** The leg's feed off the deployment record (a MITCH id padded to 32 bytes); null when the record names none. */
     feedId: string | null;
-    refFeedId: string | null;
     primary: string | null;
-    refPrimary: string | null;
     /** Global lane index the leg's mark is addressed by; null before layout v5. */
     lane: number | null;
     mode: 'external' | 'internal';
     quoteUnit: 'anchor' | 'unitOfAccount';
-    /** Band vs the lane's R tier, bits 0..11 of `Asset.refBandBps`; 0 = disarmed. */
-    refBandBps: number;
+    /** Band vs the lane's R tier, bits 0..11 of `Asset.refBandBps`; null on a layout without one (v14). */
+    refBandBps: number | null;
     /** Bits 12..15: peg test at `depegCode·250` bps vs 1.0; 0 = off. */
     depegCode: number;
-    gate: 'ok' | 'paused' | 'stale' | 'dead' | 'uncertain' | 'unreadable';
-    /** Ref feed state; null when refBandBps = 0. */
-    refGate: 'ok' | 'paused' | 'stale' | 'dead' | 'uncertain' | 'unreadable' | null;
+    gate: GateState;
     halted: boolean | null;
     ttlSecs: number | null;
     maxDevBps: number | null;
@@ -407,19 +584,28 @@ export interface PoolRiskParams {
   chainId: number;
   block: number;
   asOf: number;
+  /** Age of the cached read the route served (`ageMs` precise); absent on the bulk route. */
+  ageSecs?: number;
+  ageMs?: number;
+  /** The read lags the chain tail. */
+  behind?: boolean;
+  /** Present only once the cached read is past its TTL. */
+  staleSecs?: number;
+  /** The density fit behind `fitThetaBps`; null without one. */
+  fit: { ageS: number; maxAgeS: number; stale: boolean } | null;
   pool: {
     tag: string;
     address: string;
-    /** `Pool.storageVersion()`: absent from a back that predates the field. */
-    storageVersion?: number;
+    /** `Pool.storageVersion()`; null when unread. */
+    storageVersion: number | null;
     base: string | null;
     legs: number;
     /** Legs whose getAsset read back; the rest did not decode. */
     listed: number;
     protoSharePct: number | null;
-    flashFeeBps: number | null;
     flowCooldownSecs: number | null;
-    solvencyArmed: boolean | null;
+    /** `Pool.poolSolvencyWad()` exit toll, WAD decimal string; null when unread. */
+    exitTollWad: string | null;
     lastGoodC: number | null;
     /** Whole base tokens when every leg shares one cap (`depositCapUniform`); null = uncapped. */
     depositCap: number | null;
@@ -427,7 +613,12 @@ export interface PoolRiskParams {
     /** Null = legs differ; 0 = off. */
     maxLiabWeightBps: number | null;
     halted: number;
+    /** v14 pool kill bits (`ColdAdmin.poolHalt`); null before v14. */
+    poolHalt: { raw: number; flashKill: boolean; coopKill: boolean; redirect: boolean } | null;
     swapsOff: number;
+    /** Legs `swap` refuses to a perm-less caller (halt, swaps off or `SWAP_GATED`). */
+    closed: number;
+    swapGated: number;
     flashOn: number;
     depositGated: number;
     feedGated: number;
