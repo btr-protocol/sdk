@@ -141,12 +141,63 @@ export function poolExitCap(state: PoolState): number {
   return exitCap(nav, claim, dark);
 }
 
-/** v14 `ColdLPLib.exitMu` in face units: the SAME-ASSET payout `face · cap` whatever `c_leg`
- *  (`cap` = the pool rate, `exitCap`). `c_leg = R/L` bounds only the unbounded-cap case; reserves
- *  bound delivery separately (all or nothing above the floor, `liquidFloor`). The degraded pool's
- *  `min(c_leg, C_lower)` on a hatched own-dark leg is not modelled: those routes read the preview. */
-export function exitValue(face: number, cLeg: number, cap: number): number {
-  return face * (Number.isFinite(cap) ? cap : cLeg);
+/** v14 `DARK_EXIT_BAND_BPS`; v15 makes it the admin limit `F_DARK_BAND` (default this, 1000..5000). */
+export const DARK_EXIT_BAND_BPS = 1000;
+
+/** What `ColdLPLib.exitMu` reads besides the leg's `c_leg` and the cap. Defaults: a healthy sweep. */
+export interface ExitRateCtx {
+  /** The sweep's `ok` (every armed mark usable). Default true. */
+  ok?: boolean;
+  /** The leg's own mark usable (`markToBaseWad` second word). Default true. */
+  ownMark?: boolean;
+  /** `invested + simGap != 0`: a hooked leg has no hatch. Default false. */
+  hooked?: boolean;
+  /** `hatchOpen(i)`: the leg's mark lanes halted or `HATCH_SECS` old. Default false. */
+  hatchOpen?: boolean;
+  /** `lastGoodC` as a rate; 0 or absent reads 1, as the chain does. */
+  lastGoodC?: number;
+  /** The dark band in bps (v14 constant, v15 limit). Default {@link DARK_EXIT_BAND_BPS}. */
+  darkBandBps?: number;
+}
+
+/** `ColdLPLib.darkCapOk`: a degraded cap pays only within the band below `lastGoodC`. */
+export function darkCapOk(cap: number, ctx: ExitRateCtx = {}): boolean {
+  const g = ctx.lastGoodC != null && ctx.lastGoodC > 0 ? ctx.lastGoodC : 1;
+  return cap >= (g * (10_000 - (ctx.darkBandBps ?? DARK_EXIT_BAND_BPS))) / 10_000;
+}
+
+/** Which term `exitMu` pays: the cap, the leg's own `c_leg`, or nothing (the exit refuses). */
+export type ExitMuTerm = 'cap' | 'leg' | 'refused';
+
+/** v14 `ColdLPLib.exitMu` (e3472d0f :259-283; v15 the same law over the `F_DARK_BAND` limit), the
+ *  SAME-ASSET exit rate per unit of face, as the term it pays. `cLeg` = R/L as the sweep counts it
+ *  (L with the protocol face pending, R at most the token balance on a dark leg: the caller's books),
+ *  ∞ at L = 0; `cap` = the lower-sweep cap (`exitCap`), ∞ when unbounded.
+ *  - L = 0, or `ok` with a bounded cap: the cap, whatever `c_leg` (owner ruling 11-30).
+ *  - Unbounded cap: `c_leg`.
+ *  - Degraded, own mark usable: the cap within {@link darkCapOk}, else refused.
+ *  - Own mark dark: refused on a hooked leg or a closed hatch; else `min(c_leg, cap)` when `c_leg`
+ *    binds or the cap is within the band, else refused. */
+export function exitMuTerm(cLeg: number, cap: number, ctx: ExitRateCtx = {}): ExitMuTerm {
+  if (cLeg === Number.POSITIVE_INFINITY) return 'cap';
+  if ((ctx.ok ?? true) && Number.isFinite(cap)) return 'cap';
+  if (!Number.isFinite(cap)) return 'leg';
+  if (ctx.ownMark ?? true) return darkCapOk(cap, ctx) ? 'cap' : 'refused';
+  if (ctx.hooked) return 'refused';
+  if (!ctx.hatchOpen || !(cLeg <= cap || darkCapOk(cap, ctx))) return 'refused';
+  return cLeg < cap ? 'leg' : 'cap';
+}
+
+/** {@link exitMuTerm} as the rate: `cap`, `c_leg`, or 0 (refused, the chain's `mu == 0`). */
+export function sameAssetExitRate(cLeg: number, cap: number, ctx: ExitRateCtx = {}): number {
+  const t = exitMuTerm(cLeg, cap, ctx);
+  return t === 'cap' ? cap : t === 'leg' ? cLeg : 0;
+}
+
+/** The same-asset payout in face units: `face · sameAssetExitRate` (0 = refused). Reserves bound
+ *  delivery separately (all or nothing above the floor, `liquidFloor`). */
+export function exitValue(face: number, cLeg: number, cap: number, ctx?: ExitRateCtx): number {
+  return face * sameAssetExitRate(cLeg, cap, ctx);
 }
 
 /** `c_leg = R/L`; a leg with no liabilities is unbounded (exitMu returns the cap there). */

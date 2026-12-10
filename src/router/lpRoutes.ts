@@ -12,6 +12,7 @@ import {
   claimRate,
   covBitsOf,
   covWallsF,
+  exitMuTerm,
   exitValue,
   feeCredit,
   legCoverage,
@@ -673,10 +674,11 @@ function exitFaceRaw(lpShares: number, indexWad: number, d: number): bigint {
   return (lp * idx) / WAD_N;
 }
 
-/** v14 `ColdLP._quoteSame` gross in raw units: `floor(face · exitMu / WAD)`, `exitMu = cap`, or
- *  `floor(R·WAD/L)` when the cap is unbounded (`ColdLPLib.exitMu`, healthy pool). The float books round toward
- *  the pool (R floored, L ceiled, cap shaved), so `mu` is never above the chain's; with `mu ≫ 1`
- *  a float face would overquote by up to `mu` raw units per unit of face fraction. */
+/** v14 `ColdLP._quoteSame` gross in raw units: `floor(face · exitMu / WAD)`, the term
+ *  {@link exitMuTerm} picks (healthy pool: the cap, or `floor(R·WAD/L)` when the cap is unbounded).
+ *  The float books round toward the pool (R floored, L ceiled, cap shaved), so `mu` is never above
+ *  the chain's; with `mu ≫ 1` a float face would overquote by up to `mu` raw units per unit of face
+ *  fraction. */
 function sameAssetGrossRaw(
   faceRaw: bigint,
   reserves: number,
@@ -685,10 +687,14 @@ function sameAssetGrossRaw(
   d: number,
 ): bigint {
   if (!(cap > 0) || faceRaw <= 0n) return 0n;
-  const capWad = Number.isFinite(cap) ? BigInt(Math.floor(cap * SLACK * 1e18)) : null;
-  const L = liabilities > 0 ? ceilRaw(liabilities, d) : 0n;
-  const cLeg = L > 0n ? (floorRaw(reserves, d) * WAD_N) / L : null;
-  const mu = capWad ?? cLeg;
+  const term = exitMuTerm(legCoverage(reserves, liabilities), cap);
+  if (term === 'refused') return 0n;
+  const mu =
+    term === 'cap'
+      ? Number.isFinite(cap)
+        ? BigInt(Math.floor(cap * SLACK * 1e18))
+        : null
+      : (floorRaw(reserves, d) * WAD_N) / ceilRaw(liabilities, d);
   if (mu === null) return 0n;
   return (faceRaw * mu) / WAD_N;
 }
@@ -897,7 +903,7 @@ export async function rankRedeem(
     if (!modelless && tw != null && tw >= BigInt(WAD))
       return { best: null, routes: [unfeasible(gated, 'toll-exceeds-payout')] };
     const slip = opts.slippageFrac;
-    // `exitMu`: in-kind at `cap` whatever `c_leg`, net of the C toll (`ColdLP._quoteSame`).
+    // `exitMu` (`exitMuTerm`): in-kind at `cap` whatever `c_leg`, net of the C toll (`ColdLP._quoteSame`).
     const cap = modelless ? 0 : poolExitCap(holder.state);
     const face = (lpFaceIn * (leg.indexWad ?? WAD)) / WAD;
     if (!(face > 0) || face > leg.liabilities)
@@ -928,6 +934,10 @@ export async function rankRedeem(
       } catch {
         raw = null;
       }
+      // `exitMu == 0`: the chain refuses this exit (dark cap off the band, or an own-dark leg hooked
+      // or unhatched); the preview is the source of truth for every degraded case. A dust burn the
+      // model already prices at 0 stays `no-route`.
+      if (raw === 0n && actual > 0) return { best: null, routes: [unfeasible(gated, 'exit-refused')] };
       if (raw != null) {
         // The lower of the two: either alone can run ahead of settlement (the preview arms no band
         // guard; the state model is float books).
