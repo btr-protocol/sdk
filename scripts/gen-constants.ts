@@ -131,7 +131,7 @@ const ENUM_DOC: Record<string, string> = {
 };
 
 const lines: string[] = [
-  '// GENERATED from dex-evm tools/consts.py (v12: 3b832825, FLAGS_V13: e3472d0f) by `bun scripts/gen-constants.ts`. Do not edit.',
+  '// GENERATED from dex-evm tools/consts.py (v12: 3b832825, FLAGS_V14: e3472d0f) by `bun scripts/gen-constants.ts`. Do not edit.',
   '',
   '/**',
   ' * Solidity enum ordinals and internal constants',
@@ -149,7 +149,9 @@ for (const [name, members] of Object.entries(c.enums)) {
   if (!doc) throw new Error(`gen-constants: no doc for enum ${name} — add one`);
   lines.push(`/** ${doc} */`);
   lines.push(`export const ${name} = {`);
-  for (const [k, v] of Object.entries(members).filter(([, v]) => typeof v === 'number').sort((a, b) => a[1] - b[1])) {
+  for (const [k, v] of Object.entries(members)
+    .filter(([, v]) => typeof v === 'number')
+    .sort((a, b) => a[1] - b[1])) {
     lines.push(`  ${k}: ${v},`);
   }
   lines.push('} as const;');
@@ -157,20 +159,41 @@ for (const [name, members] of Object.entries(c.enums)) {
   lines.push('');
 }
 
-const group = (title: string, values: Record<string, number>): void => {
+const group = (
+  title: string,
+  values: Record<string, number>,
+  deprecated: (k: string, v: number) => string | undefined = () => undefined,
+): void => {
   lines.push(`// ${title}`);
   for (const [k, v] of Object.entries(values)) {
     if (typeof v !== 'number') continue;
-    if (LIVE_OVERRIDES[k]) lines.push(`/** ${LIVE_OVERRIDES[k].why}. */`);
+    const why = [LIVE_OVERRIDES[k] && `${LIVE_OVERRIDES[k].why}.`, deprecated(k, v)].filter(
+      Boolean,
+    );
+    if (why.length) lines.push(`/** ${why.join(' ')} */`);
     lines.push(`export const ${k} = ${v};`);
   }
   lines.push('');
 };
-group('`Asset.flags` / `RiskConfig.flags` bits and masks (PoolConstantsLib).', c.flags);
+// The live pool is v14: a v12 name whose value differs in the v14 numbering (or is gone from it)
+// is kept only as a deprecated alias for v12 words and `canonicalFlags` folds. Same-valued names
+// (HALT_BIT, HALT_MASK, FEED_HALT_BIT, ...) read either word and stay plain.
+group(
+  '`Asset.flags` / `RiskConfig.flags` bits and masks (PoolConstantsLib), v12 numbering (storageVersion <= 12).',
+  c.flags,
+  (k, v) => {
+    if (c13.flags[k] === v) return undefined;
+    const v14 =
+      c13.flags[k] === undefined
+        ? '`FLAGS_V14` (no v14 counterpart: gates are pool-wide, `swapGated()`/`depositGated()`)'
+        : `\`FLAGS_V14.${k}\``;
+    return `@deprecated v12 numbering: valid on a storageVersion <= 12 word or a \`canonicalFlags\` fold only. A raw v14 word reads through ${v14}.`;
+  },
+);
 group('Pool wire constants (PoolConstantsLib).', c.pool);
 group('Staleness (PricingLib).', c.pricing);
 group(
-  "`AccessControl.perms` lanes (ConstantsLib). Bits 0-15 are the leg gate bits themselves (DEPOSIT_GATED, SWAP_GATED).",
+  '`AccessControl.perms` lanes (ConstantsLib). Bits 0-15 are the leg gate bits themselves (DEPOSIT_GATED, SWAP_GATED).',
   c.perms,
 );
 
@@ -202,13 +225,17 @@ for (const op of ['UPDATE_TREASURY', 'UPDATE_FEES', 'UPDATE_POOL_ADMIN', 'UPDATE
 lines.push('];');
 lines.push('');
 lines.push(
-  '/** Raw `Asset.flags` bits of a storageVersion-14 pool (`PoolConstantsLib` FLAGS_LAYOUT 1, dex-evm e3472d0f). NOT the numbering above: fold a v14 word with `canonicalFlags` before reading it through any v12 name. */',
+  '/** Raw `Asset.flags` bits of a storageVersion-14 pool (`PoolConstantsLib` FLAGS_LAYOUT 1, dex-evm e3472d0f): 0 HALT, 1 SWAP_ENABLED, 2 FLASH_ENABLED, 3 COOP_ENABLED, 4 STALE_GRACE, 5 PEGGED, 6 TOKEN_EXOTIC, 7 CLASS_ROWS, 8 KNEE, 9-12 DEPEG code; pool-wide gates GATE_SWAPS 1, GATE_DEPOSITS 2. NOT the v12 numbering above. */',
 );
-lines.push('export const FLAGS_V13 = {');
+lines.push('export const FLAGS_V14 = {');
 for (const [k, v] of Object.entries(c13.flags)) {
   if (typeof v === 'number') lines.push(`  ${k}: ${v},`);
 }
 lines.push('} as const;');
+lines.push(
+  '/** @deprecated The flags layout is named for the pool that stores it: use `FLAGS_V14`. */',
+);
+lines.push('export const FLAGS_V13 = FLAGS_V14;');
 
 writeFileSync(out, `${lines.join('\n')}\n`);
 console.log(`gen-constants: wrote src/abis/solidity.generated.ts from ${source}`);

@@ -1,4 +1,4 @@
-// GENERATED from dex-evm tools/consts.py (v12: 3b832825, FLAGS_V13: e3472d0f) by `bun scripts/gen-constants.ts`. Do not edit.
+// GENERATED from dex-evm tools/consts.py (v12: 3b832825, FLAGS_V14: e3472d0f) by `bun scripts/gen-constants.ts`. Do not edit.
 
 /**
  * Solidity enum ordinals and internal constants
@@ -73,12 +73,17 @@ export const Tier = {
 } as const;
 export type Tier = (typeof Tier)[keyof typeof Tier];
 
-// `Asset.flags` / `RiskConfig.flags` bits and masks (PoolConstantsLib).
+// `Asset.flags` / `RiskConfig.flags` bits and masks (PoolConstantsLib), v12 numbering (storageVersion <= 12).
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14.COOP_ENABLED_BIT`. */
 export const COOP_ENABLED_BIT = 2048;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14` (no v14 counterpart: gates are pool-wide, `swapGated()`/`depositGated()`). */
 export const DEPOSIT_GATED_BIT = 512;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14.ENABLE_MASK`. */
 export const ENABLE_MASK = 2160;
 export const FEED_HALT_BIT = 1;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14.FLASH_ENABLED_BIT`. */
 export const FLASH_ENABLED_BIT = 64;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14` (no v14 counterpart: gates are pool-wide, `swapGated()`/`depositGated()`). */
 export const GATE_MASK = 1536;
 export const HALT_BIT = 1;
 export const HALT_MASK = 1;
@@ -86,12 +91,19 @@ export const HALT_SETTABLE_MASK = 1;
 /** live PoolConfigLib 0x22169178… (POOLCONFIG_PIN) checks `flags & 0xfffffffe`: HOOK_PRE_OUTFLOW only; dex-evm 3b832825 source says 9. */
 export const HOOK_FLAGS_MASK = 1;
 export const HOOK_PRE_OUTFLOW = 1;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14.KNOWN_FLAGS_MASK`. */
 export const KNOWN_FLAGS_MASK = 65535;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14` (no v14 counterpart: gates are pool-wide, `swapGated()`/`depositGated()`). */
 export const LIABILITY_SWAP_ENABLED_BIT = 32;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14.PEGGED_BIT`. */
 export const PEGGED_BIT = 8;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14.STALE_GRACE_BIT`. */
 export const STALE_GRACE_BIT = 4;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14.SWAP_ENABLED_BIT`. */
 export const SWAP_ENABLED_BIT = 16;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14` (no v14 counterpart: gates are pool-wide, `swapGated()`/`depositGated()`). */
 export const SWAP_GATED_BIT = 1024;
+/** @deprecated v12 numbering: valid on a storageVersion <= 12 word or a `canonicalFlags` fold only. A raw v14 word reads through `FLAGS_V14.TOKEN_EXOTIC_BIT`. */
 export const TOKEN_EXOTIC_BIT = 256;
 
 // Pool wire constants (PoolConstantsLib).
@@ -145,8 +157,8 @@ export const POOL_SCOPED_OPS: readonly OpType[] = [
   OpType.UPDATE_SWAP_GATE,
 ];
 
-/** Raw `Asset.flags` bits of a storageVersion-14 pool (`PoolConstantsLib` FLAGS_LAYOUT 1, dex-evm e3472d0f). NOT the numbering above: fold a v14 word with `canonicalFlags` before reading it through any v12 name. */
-export const FLAGS_V13 = {
+/** Raw `Asset.flags` bits of a storageVersion-14 pool (`PoolConstantsLib` FLAGS_LAYOUT 1, dex-evm e3472d0f): 0 HALT, 1 SWAP_ENABLED, 2 FLASH_ENABLED, 3 COOP_ENABLED, 4 STALE_GRACE, 5 PEGGED, 6 TOKEN_EXOTIC, 7 CLASS_ROWS, 8 KNEE, 9-12 DEPEG code; pool-wide gates GATE_SWAPS 1, GATE_DEPOSITS 2. NOT the v12 numbering above. */
+export const FLAGS_V14 = {
   CLASS_ROWS_BIT: 128,
   COOP_ENABLED_BIT: 8,
   DEPEG_MASK: 7680,
@@ -172,3 +184,5 @@ export const FLAGS_V13 = {
   SWAP_ENABLED_BIT: 2,
   TOKEN_EXOTIC_BIT: 64,
 } as const;
+/** @deprecated The flags layout is named for the pool that stores it: use `FLAGS_V14`. */
+export const FLAGS_V13 = FLAGS_V14;

@@ -36,7 +36,7 @@
  * clone this repo (front via SDK_REF) compile with zero extra steps. Ends with a best-effort
  * `biome format --write` (warns, never throws: biome may be absent in a Docker build layer). */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { keccak_256 } from '@noble/hashes/sha3.js';
@@ -72,7 +72,50 @@ const TARGETS = [
       'getCoverageRatio',
       'getLPBalance',
     ],
+    /** The v14 surface (storageVersion 14): hot doors, leg ids, pool-wide gates and kill bits.
+     *  Checked on every source but the vendored hot-path fallback, which predates it. */
+    surface: [
+      'swapPrepaid',
+      'swapCoopFlash',
+      'swapCoop_cd',
+      'flashLoan',
+      'flash',
+      'legEpoch',
+      'legIdOf',
+      'getLegs',
+      'quoteGrossNet',
+      'poolHalt',
+      'swapGated',
+      'depositGated',
+      'hotGate',
+      'inSwapGate',
+      'storageVersion',
+    ],
+    events: ['Swap14', 'LiabilitySwapped'],
     pins: { 'swap_qe(address,address,uint256,uint256,address,uint256)': '0x01dc30b8' },
+    /** v14 answers one address from several contracts: PoolHot (hot doors) falls back to PoolCold,
+     *  which routes each selector to one facet. The pool's ABI is their union. */
+    facets: [
+      'PoolHot',
+      'PoolCold',
+      'ColdAdmin',
+      'ColdLP',
+      'ColdHooks',
+      'ColdRef',
+      'PoolMigratorV14',
+    ],
+    /** Entries in the dex-evm artifacts the LIVE pool does not answer (no selector in its runtime,
+     *  checked by `test/live-v14.test.ts`). Facet-own immutable getters: PoolCold routes their
+     *  selectors to ColdAdmin, which has none. Post-v14 on dex-evm main (d1119876/20435e33, the
+     *  class hMax lever): not in the live impl 0x65c69e0c. */
+    drop: [
+      'function:LP_ADMIN()',
+      'function:HOOKS_ADMIN()',
+      'function:REF_ADMIN()',
+      'function:MIGRATOR_ADMIN()',
+      'function:adminSetClassHMax(uint8,uint256,bool)',
+      'event:ClassHMaxUpdated(uint8,uint256,bool)',
+    ],
   },
   {
     name: 'Admin',
@@ -80,14 +123,28 @@ const TARGETS = [
     file: 'src/abis/Admin.ts',
     doc: 'Singleton admin entrypoints (ERC-1967 proxy); governance ops via requestOp/execute.',
     fns: ['requestOp', 'cancelOp', 'haltAsset', 'unhaltAsset'],
+    surface: [],
+    events: [],
     pins: { 'requestOp(address,uint8,bytes32,bytes)': '0xf548551a' },
+    facets: ['Admin'],
+    /** Post-v14 on dex-evm main (20435e33): not in the live Admin impl 0xd08aa97a. */
+    drop: [
+      'function:executeUpdateClassHMax(address,uint8)',
+      'function:tightenClassHMax(address,uint8,uint256)',
+    ],
   },
 ] as const;
 
 type Target = (typeof TARGETS)[number];
-type Entry = { type?: unknown; name?: unknown; inputs?: { type: string }[] };
+type Param = { type: string; components?: Param[] };
+type Entry = { type?: unknown; name?: unknown; inputs?: Param[] };
 
-const sigOf = (e: Entry): string => `${e.name}(${(e.inputs ?? []).map((p) => p.type).join(',')})`;
+/** Canonical signature, tuples expanded (`f((uint256,address))`), so overloads never collide. */
+const typeOf = (p: Param): string =>
+  p.type.startsWith('tuple')
+    ? `(${(p.components ?? []).map(typeOf).join(',')})${p.type.slice(5)}`
+    : p.type;
+const sigOf = (e: Entry): string => `${e.name}(${(e.inputs ?? []).map(typeOf).join(',')})`;
 
 const selectorOf = (sig: string): string =>
   `0x${Buffer.from(keccak_256(new TextEncoder().encode(sig)))
@@ -164,21 +221,33 @@ function fromSiblings(name: string): unknown[] | null {
   return existsSync(p) ? unwrap(JSON.parse(readFileSync(p, 'utf8'))) : null;
 }
 
-/** Contract artifact ∪ the events and errors of every library it links, transitively. */
-function fromDexEvm(name: string): unknown[] {
+/** Each facet's artifact ∪ the events and errors of every library it links, transitively, less
+ *  the target's `drop` list. Constructors are left out: one address answers several contracts
+ *  (v14), so no single constructor describes it. Two facets declaring one signature differently
+ *  is a hard failure, never a pick. */
+function fromDexEvm(t: Target): unknown[] {
   const artifact = (file: string) =>
     JSON.parse(readFileSync(join(DEX_EVM as string, 'out', file), 'utf8')) as {
       abi: Entry[];
       bytecode: { linkReferences?: Record<string, Record<string, unknown>> };
     };
   const abi: Entry[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, string>();
+  const drop = new Set<string>(t.drop);
+  const dropped = new Set<string>();
   const add = (e: Entry) => {
+    if (e.type === 'constructor') return;
     const k = `${e.type}:${sigOf(e)}`;
-    if (!seen.has(k)) {
-      seen.add(k);
-      abi.push(e);
+    if (drop.has(k)) {
+      dropped.add(k);
+      return;
     }
+    const body = JSON.stringify(e);
+    const prev = seen.get(k);
+    if (prev === undefined) {
+      seen.set(k, body);
+      abi.push(e);
+    } else if (prev !== body) throw new Error(`integrity: ${t.name} facets disagree on ${k}`);
   };
   const walk = (file: string, own: boolean) => {
     const a = artifact(file);
@@ -186,7 +255,10 @@ function fromDexEvm(name: string): unknown[] {
     for (const [src, libs] of Object.entries(a.bytecode.linkReferences ?? {}))
       for (const lib of Object.keys(libs)) walk(`${src.split('/').pop()}/${lib}.json`, false);
   };
-  walk(`${name}.sol/${name}.json`, true);
+  for (const f of t.facets) walk(`${f}.sol/${f}.json`, true);
+  // A drop that matched nothing is a stale list: the checkout is not the tree it was written for.
+  const stale = [...drop].filter((k) => !dropped.has(k));
+  if (stale.length) throw new Error(`integrity: ${t.name} drop list matched nothing: ${stale}`);
   return abi;
 }
 
@@ -201,9 +273,59 @@ async function fromExisting(t: Target): Promise<unknown[] | null> {
   return Array.isArray(abi) ? abi : null;
 }
 
+/** The v14 functions and the events a decoder binds by name (`Swap14`, the 8-field
+ *  `LiabilitySwapped`). Not applied to the vendored fallback, a hot-path minimum without them. */
+function checkSurface(target: Target, abi: unknown[]): void {
+  for (const name of target.surface)
+    if (!abi.some((e) => (e as Entry).type === 'function' && (e as Entry).name === name))
+      throw new Error(`integrity: ${target.name} ABI missing function ${name}`);
+  for (const name of target.events)
+    if (!abi.some((e) => (e as Entry).type === 'event' && (e as Entry).name === name))
+      throw new Error(`integrity: ${target.name} ABI missing event ${name}`);
+}
+
+/** A re-pin from a dex-evm checkout also writes the committed snapshot (`abis/<Name>.json`) and the
+ *  chain-143 generation copy (`abis/generations/<ABI_GENERATION>/<Name>.json`) the runtime fetch
+ *  bundles, pins both, and records the checkout's commits as the generation's source. */
+const chain143 = publication.chains['143'] as {
+  generation: string;
+  source?: Record<string, unknown>;
+  pins: Record<string, string>;
+};
+function writeGeneration(t: Target, abi: unknown[]): void {
+  if (!(REPIN && DEX_EVM)) return;
+  const text = `${JSON.stringify(abi, null, 2)}\n`;
+  if ((TARGETS as readonly Target[]).includes(t))
+    writeFileSync(join(root, 'abis', `${t.name}.json`), text);
+  const dir = join(root, 'abis', 'generations', ABI_GENERATION);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${t.name}.json`), text);
+  chain143.generation = ABI_GENERATION;
+  chain143.pins[t.name] = abiHash(abi);
+}
+async function recordSource(): Promise<void> {
+  if (!(REPIN && DEX_EVM)) return;
+  const head = async (dir: string) =>
+    (await $`git -C ${dir} rev-parse HEAD`.quiet()).stdout.toString().trim();
+  const dirty = (
+    await $`git -C ${DEX_EVM} status --porcelain --untracked-files=no -- src`.quiet()
+  ).stdout
+    .toString()
+    .trim();
+  if (dirty)
+    throw new Error(`fetch-abis: ${DEX_EVM} has tracked src edits; re-pin from a clean tree`);
+  chain143.source = {
+    ...chain143.source,
+    dex_evm_commit: await head(DEX_EVM as string),
+    shared_commit: await head(join(DEX_EVM as string, '..', 'shared')),
+  };
+}
+
 function write(t: Target, abi: unknown[], note: string): void {
   checkShape(t, abi);
+  checkSurface(t, abi);
   checkPin(t, abi);
+  writeGeneration(t, abi);
   writeFileSync(
     join(root, t.file),
     `// GENERATED — do not edit, do not commit. Rebuild with \`bun run fetch-abis\`.\n// Backend getAbi SSoT (GET {api}/v1/abis/${t.name}). ${t.doc} [${note}]\nimport type { Abi } from '../eth/abi.js';\n\nexport const ${t.symbol}: Abi = ${JSON.stringify(abi, null, 2)};\n`,
@@ -215,7 +337,7 @@ function write(t: Target, abi: unknown[], note: string): void {
  *  so it stops the build instead of falling through to the next source. */
 for (const t of TARGETS) {
   const sources: { note: string; load: () => Promise<unknown[] | null> }[] = DEX_EVM
-    ? [{ note: 'dex-evm checkout', load: async () => fromDexEvm(t.name) }]
+    ? [{ note: 'dex-evm checkout', load: async () => fromDexEvm(t) }]
     : [
         // Skipped on a re-pin: `BTR_ABI_UPDATE=1` exists to read the live surface, not the snapshot.
         ...(REPIN ? [] : [{ note: 'committed snapshot', load: async () => fromCommitted(t.name) }]),
@@ -269,8 +391,46 @@ for (const t of TARGETS) {
   );
 }
 
+/** Chain-143 generation files with no build-head export (`src/abis/Flash.ts` is a static surface):
+ *  written and pinned only on a dex-evm re-pin. Contracts the upgrade did not touch (PoolFactory,
+ *  AccessControl, LPToken, MarkStore) carry the previous generation's file and pin. */
+const GENERATION_ONLY = [
+  {
+    name: 'Flash',
+    fns: ['flashLoan', 'flashFee', 'FACTORY'],
+    pins: {},
+    surface: [],
+    events: [],
+    facets: ['Flash'],
+    drop: [],
+  },
+] as unknown as Target[];
+if (REPIN && DEX_EVM) {
+  for (const t of GENERATION_ONLY) {
+    const abi = fromDexEvm(t);
+    checkShape(t, abi);
+    writeGeneration(t, abi);
+    console.log(`fetch-abis: ${t.name} generation file from dex-evm checkout`);
+  }
+  const prev = publication.chains['143'].previous as
+    | Record<string, { pins: Record<string, string> }>
+    | undefined;
+  for (const [gen, { pins }] of Object.entries(prev ?? {})) {
+    for (const [name, pin] of Object.entries(pins)) {
+      const dst = join(root, 'abis', 'generations', ABI_GENERATION, `${name}.json`);
+      if (existsSync(dst) || chain143.pins[name] !== pin) continue;
+      writeFileSync(dst, readFileSync(join(root, 'abis', 'generations', gen, `${name}.json`)));
+      console.log(`fetch-abis: ${name} carried from ${gen} (unchanged on chain)`);
+    }
+  }
+}
+
+await recordSource();
 if (REPIN) {
-  writeFileSync(lockPath, `${JSON.stringify({ ...publication, bundled: { ...publication.bundled, pins: { ...lock, ...repinned } } }, null, 2)}\n`);
+  writeFileSync(
+    lockPath,
+    `${JSON.stringify({ ...publication, bundled: { ...publication.bundled, pins: { ...lock, ...repinned } } }, null, 2)}\n`,
+  );
   console.log('fetch-abis: abis.lock.json re-pinned — REVIEW THE DIFF before committing');
 }
 

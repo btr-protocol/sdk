@@ -8,39 +8,80 @@ import poolV1 from '../../abis/generations/pool-v1-s7/Pool.json' with { type: 'j
 import poolFactoryV1 from '../../abis/generations/pool-v1-s7/PoolFactory.json' with {
   type: 'json',
 };
-import accessControl from '../../abis/generations/pool-v2-s12e/AccessControl.json' with {
+import accessControlS12 from '../../abis/generations/pool-v2-s12e/AccessControl.json' with {
   type: 'json',
 };
-import admin from '../../abis/generations/pool-v2-s12e/Admin.json' with { type: 'json' };
-import pool from '../../abis/generations/pool-v2-s12e/Pool.json' with { type: 'json' };
-import poolFactory from '../../abis/generations/pool-v2-s12e/PoolFactory.json' with {
+import adminS12 from '../../abis/generations/pool-v2-s12e/Admin.json' with { type: 'json' };
+import poolS12 from '../../abis/generations/pool-v2-s12e/Pool.json' with { type: 'json' };
+import poolFactoryS12 from '../../abis/generations/pool-v2-s12e/PoolFactory.json' with {
   type: 'json',
 };
+import accessControl from '../../abis/generations/pool-v2-s14/AccessControl.json' with {
+  type: 'json',
+};
+import admin from '../../abis/generations/pool-v2-s14/Admin.json' with { type: 'json' };
+import flash from '../../abis/generations/pool-v2-s14/Flash.json' with { type: 'json' };
+import lpToken from '../../abis/generations/pool-v2-s14/LPToken.json' with { type: 'json' };
+import markStore from '../../abis/generations/pool-v2-s14/MarkStore.json' with { type: 'json' };
+import pool from '../../abis/generations/pool-v2-s14/Pool.json' with { type: 'json' };
+import poolFactory from '../../abis/generations/pool-v2-s14/PoolFactory.json' with { type: 'json' };
 import { btrFetchRaw, getApiRoot } from '../api.js';
 import type { Abi } from '../eth/abi.js';
 import { ABI_GENERATION } from './generation.js';
 import { abiHash } from './hash.js';
 
-type Deployment = { generation: string; pins: Record<string, string> };
-const chains: Record<string, Deployment> = lock.chains;
-const bundled: Record<string, Abi> = {
-  Pool: pool as Abi,
-  Admin: admin as Abi,
-  PoolFactory: poolFactory as Abi,
-  AccessControl: accessControl as Abi,
+type Pins = Record<string, string>;
+type Deployment = {
+  generation: string;
+  pins: Pins;
+  /** Earlier generations of the same chain, still readable (history, exits): their own pins. */
+  previous?: Record<string, { pins: Pins }>;
 };
-for (const [name, abi] of Object.entries(bundled)) {
-  if (abiHash(abi) !== chains['143'].pins[name])
-    throw new Error(`fetchAbi: deployed ${name} misses its chain/generation pin`);
-}
+const chains: Record<string, Deployment> = lock.chains;
 /** The retired v1 generation, still bundled so chain 143 can read a v1 Pool on the exit path. */
 const V1 = 'pool-v1-s7';
-const bundledV1: Record<string, Abi> = {
-  Pool: poolV1 as Abi,
-  Admin: adminV1 as Abi,
-  PoolFactory: poolFactoryV1 as Abi,
-  AccessControl: accessControlV1 as Abi,
+/** Chain 143 generations served from the bundle, never the wire. The live generation carries every
+ *  pinned name (the back may not serve it yet); earlier ones carry what decodes their history. */
+const BUNDLED: Record<string, Record<string, Abi>> = {
+  [ABI_GENERATION]: {
+    Pool: pool as Abi,
+    Admin: admin as Abi,
+    PoolFactory: poolFactory as Abi,
+    AccessControl: accessControl as Abi,
+    Flash: flash as Abi,
+    LPToken: lpToken as Abi,
+    MarkStore: markStore as Abi,
+  },
+  'pool-v2-s12e': {
+    Pool: poolS12 as Abi,
+    Admin: adminS12 as Abi,
+    PoolFactory: poolFactoryS12 as Abi,
+    AccessControl: accessControlS12 as Abi,
+  },
+  [V1]: {
+    Pool: poolV1 as Abi,
+    Admin: adminV1 as Abi,
+    PoolFactory: poolFactoryV1 as Abi,
+    AccessControl: accessControlV1 as Abi,
+  },
 };
+
+/** The pins of `generation` on `chainId`: the live one, or a recorded earlier one. */
+function pinsOf(chainId: number, generation: string): Pins | undefined {
+  const d = chains[String(chainId)];
+  if (!d) return undefined;
+  if (generation === d.generation) return d.pins;
+  return d.previous && Object.hasOwn(d.previous, generation)
+    ? d.previous[generation].pins
+    : undefined;
+}
+for (const [generation, abis] of Object.entries(BUNDLED)) {
+  if (generation === V1) continue; // pinned by the back's generation table, not this lock
+  const pins = pinsOf(143, generation);
+  for (const [name, abi] of Object.entries(abis))
+    if (!pins || abiHash(abi) !== pins[name])
+      throw new Error(`fetchAbi: bundled ${generation} ${name} misses its chain/generation pin`);
+}
 /** HTTP 400 on an ABI request: the back does not serve the requested generation (unknown,
  * malformed, retired, or not mapped to the chain). Every request carries a generation and the
  * gateway masks the error body (`{"error":"bad request"}`), so the status alone decides.
@@ -71,7 +112,7 @@ function context(chainId: number, generation?: string): string {
   const pinned = chains[String(chainId)];
   const selected = generation ?? pinned?.generation;
   if (!selected) throw new Error('ABI generation required for an unpinned chain');
-  if (pinned && selected !== pinned.generation && selected !== V1)
+  if (pinned && selected !== V1 && !pinsOf(chainId, selected))
     throw new Error('ABI generation differs from chain pin');
   return selected;
 }
@@ -101,18 +142,18 @@ async function load(
 ): Promise<AbiWithMeta> {
   const chainId = opts.chainId === undefined ? 143 : opts.chainId;
   const selected = context(chainId, opts.generation);
+  const pins = pinsOf(chainId, selected);
   const canonical =
-    Object.keys(chains[String(chainId)]?.pins ?? {}).find(
+    Object.keys({ ...pins, ...BUNDLED[selected] }).find(
       (n) => n.toLowerCase() === name.toLowerCase(),
     ) ?? name;
   if (!/^[a-zA-Z0-9]{1,64}$/.test(canonical)) throw new Error('invalid ABI name');
-  if (chainId === 143 && selected === ABI_GENERATION && Object.hasOwn(bundled, canonical))
-    return { abi: bundled[canonical], generation: selected, chainId };
-  if (chainId === 143 && selected === V1 && Object.hasOwn(bundledV1, canonical))
-    return { abi: bundledV1[canonical], generation: selected, chainId };
+  const own = chainId === 143 && Object.hasOwn(BUNDLED, selected) ? BUNDLED[selected] : undefined;
+  if (own && Object.hasOwn(own, canonical))
+    return { abi: own[canonical], generation: selected, chainId };
   if (selected === V1)
     throw new Error(`ABI ${canonical} has no bundled ${V1} copy; ${V1} never goes to the wire`);
-  if (chains[String(chainId)] && !Object.hasOwn(chains[String(chainId)].pins, canonical))
+  if (chains[String(chainId)] && !(pins && Object.hasOwn(pins, canonical)))
     throw new Error(`ABI ${canonical} has no pin on chain ${chainId}; refused`);
   const key = `${getApiRoot()}:${chainId}:${selected}:${canonical.toLowerCase()}`;
   const cached = hot.get(key);
@@ -127,7 +168,6 @@ async function load(
     throw new Error('ABI response generation differs from requested generation');
   const abi = JSON.parse(res.body);
   if (!Array.isArray(abi)) throw new Error('invalid ABI response');
-  const pins = chains[String(chainId)]?.pins;
   const pin = pins && Object.hasOwn(pins, canonical) ? pins[canonical] : undefined;
   if (pin && abiHash(abi) !== pin) throw new Error('ABI response misses chain/generation pin');
   const meta: AbiWithMeta = { abi: abi as Abi, generation, chainId };

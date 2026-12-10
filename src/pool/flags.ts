@@ -1,13 +1,13 @@
 // A storageVersion-14 leg word in the v12 numbering every sdk constant (and the front, and the back)
 // is written in. v14 (`Pool.storageVersion() == 14`) stores `Asset.flags` in the v13 numbering
-// (`FLAGS_V13`) and moved the per-leg DEPOSIT_GATED / SWAP_GATED bits to pool-wide gates
+// (`FLAGS_V14`) and moved the per-leg DEPOSIT_GATED / SWAP_GATED bits to pool-wide gates
 // (`swapGated()` / `depositGated()`). Same fold as back `crates/common/src/flags.rs` `v12_of_v13`
 // (the inverse of dex-evm `MigrateV14Lib.remapFlags`) and front `src/lib/poolVersion.ts`.
 
 import {
   COOP_ENABLED_BIT,
   DEPOSIT_GATED_BIT,
-  FLAGS_V13,
+  FLAGS_V14,
   FLASH_ENABLED_BIT,
   HALT_BIT,
   LIABILITY_SWAP_ENABLED_BIT,
@@ -48,15 +48,15 @@ const V12_DEPEG_SHIFT = 12;
  *  fold. That is the intended canonical direction (v13 is the server's numbering); consumers that
  *  must distinguish the two read the raw word/gate, never this fold. */
 const V13_TO_V12: readonly (readonly [number, number])[] = [
-  [FLAGS_V13.HALT_BIT, HALT_BIT],
-  [FLAGS_V13.SWAP_ENABLED_BIT, SWAP_ENABLED_BIT | LIABILITY_SWAP_ENABLED_BIT],
-  [FLAGS_V13.FLASH_ENABLED_BIT, FLASH_ENABLED_BIT],
-  [FLAGS_V13.COOP_ENABLED_BIT, COOP_ENABLED_BIT],
-  [FLAGS_V13.STALE_GRACE_BIT, STALE_GRACE_BIT],
-  [FLAGS_V13.PEGGED_BIT, PEGGED_BIT],
-  [FLAGS_V13.TOKEN_EXOTIC_BIT, TOKEN_EXOTIC_BIT],
-  [FLAGS_V13.CLASS_ROWS_BIT, CLASS_ROWS_BIT],
-  [FLAGS_V13.KNEE_BIT, KNEE_BIT],
+  [FLAGS_V14.HALT_BIT, HALT_BIT],
+  [FLAGS_V14.SWAP_ENABLED_BIT, SWAP_ENABLED_BIT | LIABILITY_SWAP_ENABLED_BIT],
+  [FLAGS_V14.FLASH_ENABLED_BIT, FLASH_ENABLED_BIT],
+  [FLAGS_V14.COOP_ENABLED_BIT, COOP_ENABLED_BIT],
+  [FLAGS_V14.STALE_GRACE_BIT, STALE_GRACE_BIT],
+  [FLAGS_V14.PEGGED_BIT, PEGGED_BIT],
+  [FLAGS_V14.TOKEN_EXOTIC_BIT, TOKEN_EXOTIC_BIT],
+  [FLAGS_V14.CLASS_ROWS_BIT, CLASS_ROWS_BIT],
+  [FLAGS_V14.KNEE_BIT, KNEE_BIT],
 ];
 
 /** A v13-numbered raw leg word (a v14 pool's `getAsset().flags` / `getRiskFlags`) folded to the v12
@@ -64,7 +64,7 @@ const V13_TO_V12: readonly (readonly [number, number])[] = [
 export function v12FlagsOfV13(word: number, gates: PoolGates): number {
   let f = 0;
   for (const [v13, v12] of V13_TO_V12) if (word & v13) f |= v12;
-  f |= ((word & FLAGS_V13.DEPEG_MASK) >> FLAGS_V13.DEPEG_SHIFT) << V12_DEPEG_SHIFT;
+  f |= ((word & FLAGS_V14.DEPEG_MASK) >> FLAGS_V14.DEPEG_SHIFT) << V12_DEPEG_SHIFT;
   if (gates.swapGated) f |= SWAP_GATED_BIT;
   if (gates.depositGated) f |= DEPOSIT_GATED_BIT;
   return f;
@@ -85,4 +85,77 @@ export function canonicalFlags(
   if (storageVersion > 14) return undefined;
   if (storageVersion < 14) return raw;
   return gates ? v12FlagsOfV13(raw, gates) : undefined;
+}
+
+// ─────────────────────────────────────────────────────────────
+// v14 raw words (storageVersion 14): read without folding
+// ─────────────────────────────────────────────────────────────
+
+/** `poolHalt()` kill bits of a v14 pool (dex-evm `LayoutV14Lib.HALT_*`): FLASH_KILL closes both
+ *  flash doors and the coop flash-swap, COOP_KILL every coop door, REDIRECT every hot swap door
+ *  (the pool-wide kill switch). */
+export const POOL_HALT_V14 = { FLASH_KILL: 1, COOP_KILL: 2, REDIRECT: 4 } as const;
+
+/** The pool-wide state a v14 swap check reads beside the two leg words. */
+export interface PoolSwapState {
+  /** `poolHalt()`: {@link POOL_HALT_V14} bits. */
+  poolHalt: number;
+  /** `swapGated()`: the GATE_SWAPS gate is closed, only `swapGate` members may swap. */
+  swapGated: boolean;
+}
+
+/** A raw v14 leg word (`getRiskFlags` / `getAsset().flags` on storageVersion 14), named. */
+export interface LegFlagsV14 {
+  halted: boolean;
+  swapEnabled: boolean;
+  flashEnabled: boolean;
+  coopEnabled: boolean;
+  staleGrace: boolean;
+  pegged: boolean;
+  tokenExotic: boolean;
+  classRows: boolean;
+  knee: boolean;
+  /** Depeg code (`DEPEG_STEP_BPS` steps); 0 = none. */
+  depegCode: number;
+}
+
+/** Name the bits of a raw v14 leg word. Throws on a bit the v14 layout does not define (13-15 are
+ *  refused on chain, so one here means the word is not a v14 word). */
+export function legFlagsV14(word: number): LegFlagsV14 {
+  if (!Number.isInteger(word) || word < 0 || (word & ~FLAGS_V14.KNOWN_FLAGS_MASK) !== 0)
+    throw new Error(`legFlagsV14: ${word} is not a v14 flags word`);
+  return {
+    halted: (word & FLAGS_V14.HALT_BIT) !== 0,
+    swapEnabled: (word & FLAGS_V14.SWAP_ENABLED_BIT) !== 0,
+    flashEnabled: (word & FLAGS_V14.FLASH_ENABLED_BIT) !== 0,
+    coopEnabled: (word & FLAGS_V14.COOP_ENABLED_BIT) !== 0,
+    staleGrace: (word & FLAGS_V14.STALE_GRACE_BIT) !== 0,
+    pegged: (word & FLAGS_V14.PEGGED_BIT) !== 0,
+    tokenExotic: (word & FLAGS_V14.TOKEN_EXOTIC_BIT) !== 0,
+    classRows: (word & FLAGS_V14.CLASS_ROWS_BIT) !== 0,
+    knee: (word & FLAGS_V14.KNEE_BIT) !== 0,
+    depegCode: (word & FLAGS_V14.DEPEG_MASK) >> FLAGS_V14.DEPEG_SHIFT,
+  };
+}
+
+/**
+ * Whether a public swap `legIn -> legOut` passes a v14 pool's gates, from the two raw leg words:
+ * both legs SWAP_ENABLED and not halted (`SwapKernel` checks `HALT_MASK | SWAP_ENABLED_BIT` on
+ * each), the pool's REDIRECT kill clear, and the swap gate open or `member` in its `swapGate` list.
+ * Gates only: a quote can still refuse on price, staleness or coverage.
+ */
+export function canSwap(
+  legIn: number,
+  legOut: number,
+  pool: PoolSwapState,
+  member = false,
+): boolean {
+  const open = (w: number) =>
+    (w & (FLAGS_V14.HALT_MASK | FLAGS_V14.SWAP_ENABLED_BIT)) === FLAGS_V14.SWAP_ENABLED_BIT;
+  return (
+    open(legIn) &&
+    open(legOut) &&
+    (pool.poolHalt & POOL_HALT_V14.REDIRECT) === 0 &&
+    (!pool.swapGated || member)
+  );
 }

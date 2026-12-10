@@ -20,8 +20,9 @@ const readAbi = (p: string): unknown[] => {
   return (Array.isArray(j) ? j : j.abi) as unknown[];
 };
 const POOL_ABI = readAbi(join(repo, 'abis', 'Pool.json'));
-// The backend's served copy lives in the sibling checkout; CI has none, so those checks skip.
-const backAbis = join(repo, '..', 'back', 'abis/generations/pool-v2-s12e');
+// The backend's served copy lives in the sibling checkout; absent there (CI's back pin predates
+// the v14 generation, or no sibling at all), those checks skip.
+const backAbis = join(repo, '..', 'back', `abis/generations/${ABI_GENERATION}`);
 const hasBack = existsSync(join(backAbis, 'Pool.json'));
 
 // ── the hash itself ──────────────────────────────────────────────────────────
@@ -129,22 +130,27 @@ describe('fetchAbi serves the pinned guardian ABIs from the bundle', () => {
       const { fetchAbi, resetFetchAbiCacheForTest } = await import('../src/abis/fetch');
       resetFetchAbiCacheForTest();
       expect(await fetchAbi('PoolFactory')).toEqual(
-        readAbi(join(repo, 'abis/generations/pool-v2-s12e/PoolFactory.json')),
+        readAbi(join(repo, `abis/generations/${ABI_GENERATION}/PoolFactory.json`)),
       );
       expect(await fetchAbi('accesscontrol')).toEqual(
-        readAbi(join(repo, 'abis/generations/pool-v2-s12e/AccessControl.json')),
+        readAbi(join(repo, `abis/generations/${ABI_GENERATION}/AccessControl.json`)),
       );
       expect(await fetchAbi('pool')).toEqual(
-        readAbi(join(repo, 'abis/generations/pool-v2-s12e/Pool.json')),
+        readAbi(join(repo, `abis/generations/${ABI_GENERATION}/Pool.json`)),
       );
+      // v14 bundles every pinned name: the back may not serve the generation yet.
+      for (const n of ['Flash', 'LPToken', 'MarkStore'])
+        expect(await fetchAbi(n)).toEqual(
+          readAbi(join(repo, `abis/generations/${ABI_GENERATION}/${n}.json`)),
+        );
     } finally {
       globalThis.fetch = origFetch;
     }
   });
 });
 
-describe('fetchAbi serves the retired v1 generation on request', () => {
-  test('chain 143 pool-v1-s7 resolves to the bundled v1 files, default stays v2', async () => {
+describe('fetchAbi serves the earlier generations on request', () => {
+  test('chain 143 pool-v1-s7 and pool-v2-s12e resolve to their bundled files, default is v14', async () => {
     const origFetch = globalThis.fetch;
     globalThis.fetch = (() => {
       throw new Error('fetchAbi went to the wire for a bundled ABI');
@@ -154,9 +160,11 @@ describe('fetchAbi serves the retired v1 generation on request', () => {
       resetFetchAbiCacheForTest();
       const v1 = readAbi(join(repo, 'abis/generations/pool-v1-s7/Pool.json'));
       const v2 = readAbi(join(repo, 'abis/generations/pool-v2-s12e/Pool.json'));
+      const v14 = readAbi(join(repo, 'abis/generations/pool-v2-s14/Pool.json'));
       expect(await fetchAbi('Pool', 143, 'pool-v1-s7')).toEqual(v1);
-      expect(await fetchAbi('Pool', 143)).toEqual(v2);
-      expect(abiHash(v1)).not.toBe(abiHash(v2));
+      expect(await fetchAbi('Pool', 143, 'pool-v2-s12e')).toEqual(v2);
+      expect(await fetchAbi('Pool', 143)).toEqual(v14);
+      expect(new Set([abiHash(v1), abiHash(v2), abiHash(v14)]).size).toBe(3);
       await expect(fetchAbi('Pool', 143, 'pool-v0')).rejects.toThrow('differs from chain pin');
     } finally {
       globalThis.fetch = origFetch;
@@ -266,14 +274,14 @@ describe('fetch-abis refuses what it cannot pin', () => {
 });
 
 // The revert decoder reads the root snapshot, chain 143 reads the generation file: one error set.
-test('pool-v2-s12e Pool carries the same errors as the root snapshot', () => {
+test('the pinned generation Pool carries the same errors as the root snapshot', () => {
   const sig = (abi: unknown[]) =>
     (abi as { type: string; name: string; inputs: { type: string }[] }[])
       .filter((e) => e.type === 'error')
       .map((e) => `${e.name}(${e.inputs.map((i) => i.type).join(',')})`)
       .sort();
-  const s12 = readAbi(join(repo, 'abis/generations/pool-v2-s12e/Pool.json'));
-  expect(sig(s12)).toEqual(sig(POOL_ABI));
+  const gen = readAbi(join(repo, `abis/generations/${ABI_GENERATION}/Pool.json`));
+  expect(sig(gen)).toEqual(sig(POOL_ABI));
 });
 
 // ── explicit generation (offline: every fetch is stubbed or served from a local port) ──────────
@@ -283,8 +291,10 @@ describe('the SDK is pinned to one explicit ABI generation', () => {
   const body = JSON.stringify(POOL_ABI);
 
   test('lock generation and Pool pin equal the constant and the bundled build-head Pool', () => {
-    expect(ABI_GENERATION).toBe('pool-v2-s12e');
+    expect(ABI_GENERATION).toBe('pool-v2-s14');
     expect(lockJson.chains['143'].generation).toBe(ABI_GENERATION);
+    expect(lockJson.chains['143'].source.storage_version).toBe(14);
+    expect(lockJson.chains['143'].source.dex_evm_commit).toMatch(/^[0-9a-f]{40}$/);
     expect(lockJson.chains['143'].pins.Pool).toBe(lockJson.bundled.pins.Pool);
     expect(lockJson.chains['143'].pins.Pool).toBe(abiHash(POOL_ABI));
   });
