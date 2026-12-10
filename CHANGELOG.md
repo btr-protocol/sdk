@@ -136,7 +136,8 @@ tagged or prepared but never published to npm or JSR; their notes are folded int
   bundled default: keeps the 176 kB Admin ABI off pages that only build pool exits).
 - CLI `rpcProvider` is `relayProvider` (same relay queue as the front).
 - `formatPercentSig(n, signed?)`: the `sig` parameter is gone; one law for every percent (at least
-  two decimals, three significant figures, four from |v| >= 10, trailing zeros kept).
+  two decimals, three significant figures, four from |v| >= 10, trailing zeros kept). Null or
+  non-finite input now returns `"-"` (was `"0.00%"`).
 - CLI `swap`, `lp deposit|withdraw`, `pools --list` -> `build-swap`, `build-deposit`, `build-withdraw`,
   `pool-list`. MCP `get_registry`, `list_pools`, `get_roster`, `get_abi`, `list_abis` -> `registry`,
   `pool_list`, `roster`, `abi`, `abis`; MCP arg `chainId` -> `chain`. `build-withdraw` takes raw LP shares.
