@@ -15,10 +15,10 @@ after it is live on npm and JSR.
 4. Tests. `test/fork-v<N>.test.ts` passes against the live implementation with `FORK_RPC_URL` (CI skips
    it; run it by hand and record the block). Mock-only coverage is not enough.
 5. Release. Merge `feat(pool): ...` and the release PR (version fields, dated CHANGELOG) to main. An owner
-   admin tags `vX.Y.Z` (RELEASING.md step 2); `release.yml` publishes npm (provenance) and JSR and creates the
-   GitHub release. Confirm the publish and check jobs are green and that both registries serve the exact version.
+   admin tags `vX.Y.Z` (RELEASING.md step 2); `release.yml` (verify + gate) must be green. The owner publishes npm
+   and JSR locally from a clean clone at the tag (RELEASING.md steps 3-5); confirm both registries serve the exact version.
 6. MCP registry (same window, after npm serves the version). `mcp-publisher login github && mcp-publisher publish`
-   (RELEASING.md step 4). Confirm the listed launch line is `bunx -p @btr-protocol/sdk btr-mcp`.
+   (RELEASING.md step 6). Confirm the listed launch line is `bunx -p @btr-protocol/sdk btr-mcp`.
 7. Consumers. Bump `@btr-protocol/sdk` in front, ui, multisig-proposer and examples to the new
    `^X.Y` range, and keep the freshness check green (no more than 1 day behind latest).
 8. Live proof. `npm view @btr-protocol/sdk version`, `https://jsr.io/@btr-protocol/sdk/meta.json`, the MCP

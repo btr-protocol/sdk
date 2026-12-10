@@ -1,23 +1,32 @@
 # Changelog
 
-## 0.9.1 - 2026-12-10
+## 1.0.0 - 2026-12-10
 
-0.9.0 was tagged but never published (its release gate failed on a Monad node overload), so 0.9.1 is
-the first registry release since 0.7.0 and carries everything in 0.9.0 and 0.8.0 below.
+First stable release, and the first registry release since 0.7.0. 0.8.0, 0.9.0 and 0.9.1 were
+tagged or prepared but never published to npm or JSR; their notes are folded into this section.
 
-### Fixed
+### Stability
 
-- RPC transport retries an in-band rate-limit or node-overload error (HTTP 200, e.g. `queue size
-  exceeded`) like a 429, reads only; sends and the nonce read are never re-posted. The overload
-  message is now an `RpcRateLimitError`.
-- A batch answered with one top-level error object rejects every request (was: first rejected, the
-  rest resolved `undefined`); a request missing from a batch response rejects.
+- Semantic versioning from 1.0.0: breaking changes to the public API (root and subpath exports,
+  CLI commands and flags, MCP tool names and arguments) only in a major release.
+- The deprecated v12-numbered exports (`SWAP_ENABLED_BIT`, `LIABILITY_SWAP_ENABLED_BIT`,
+  `SWAP_GATED_BIT`, `DEPOSIT_GATED_BIT`, `FLASH_ENABLED_BIT`, ...) and the `FLAGS_V13` alias
+  stay available through 1.x and are removed in 2.0. New code uses
+  `FLAGS_V14`, `OpTypeV14` and `canonicalFlags`.
+- Publishing is local from a clean tagged checkout (see RELEASING.md); the release workflow only
+  verifies the tag.
 
-## 0.9.0 - 2026-12-10
+### Highlights since 0.7.0
 
-The SDK is the single gateway for every BTR API read, chain read and write (front, CLI, MCP).
-0.8.0 (below) was never tagged or published to npm or JSR, so 0.9.0 is the first registry release
-that carries its changes too.
+- v14 pool surface: `POOL_ABI`/`ADMIN_ABI` for the live Monad v14 pool (generation `pool-v2-s14`),
+  the `Swap14` decoder, `FLAGS_V14`, `OpTypeV14`, per-pool layout detection and `readPoolAbi`
+  picking the ABI from the pool's own `storageVersion()`.
+- One gateway for every read and write: one API request path with shared 429 families, one relay
+  read provider (`relayProvider` + `multicall`), one writer (`send`), one encoder per write
+  selector.
+- RPC transport retries in-band node overload on reads and rejects a whole batch on a top-level
+  error.
+- CLI and MCP share one command table (front parity reads, unsigned builds only).
 
 ### Added
 
@@ -48,7 +57,6 @@ that carries its changes too.
   live `readSwapGates` (member = hot gate or `swapGate` list).
 - CLI/MCP `leg-flags`, `swap-gates`, `swaps` (chain reads through the v14 ABI and decoder); `abi`
   answers chain-pinned names from the bundled live generation.
-
 - `decodeCurve(words)` (`/pool`): a curve from its raw header + segment words, as `readCurve` reads
   them and as the back serves them (`/v1/pools/params` `legs.<sym>.curve.words`); null on a zero
   header, zero segments or a short read. Clients price storageVersion 14 pools from served words.
@@ -80,19 +88,23 @@ that carries its changes too.
   `Asset.flags` in the v12 numbering. storageVersion 14 folds its v13 word with the pool-wide
   gates (`undefined` without them); above 14 is `undefined` (unknown layout); below 14 passes
   through, as the front's does. `FLAGS_V13` (`/abis`): the raw v14 bit numbering (dex-evm e3472d0f).
-
 - `OpTypeV14` (`/pool`): the v14 admin op ordinals (dex-evm e3472d0f, 0..22). The `OpType` export
   is the v12 mirror and stops at `UPDATE_FEE_FLOOR` (16): `OPEN_GATES` (17), `UPDATE_FENCES`,
   `RETIER`, `UPDATE_HOT_GATE`, `UPDATE_CLASS_PARAMS`, `UPDATE_LEG_GRACE` are v14 only. Use
   `OpTypeV14` for any v14 pool op.
-
-### Fixed
-
-- `solidity.generated.ts` regenerated from the live v12 tree (dex-evm 3b832825) instead of a stale
-  `abi/constants.json`: `KNOWN_FLAGS_MASK` 65531 -> 65535, `MIN_KAPPA_COV_BPS_PEGGED` 10 -> 2;
-  newly exported `OpType.UPDATE_FEE_FLOOR` (16), `STALE_GRACE_BIT` (4),
-  `MAX_STALE_GRACE_FLAGGED_SECS` (10). `HOOK_FLAGS_MASK` stays 1: the live linked PoolConfigLib
-  (0x22169178…) accepts `HOOK_PRE_OUTFLOW` only, not the pin source's 9.
+- Per-pool v14 layout reads: the storage layout is detected from the chain per pool
+  (`storageVersion` 14 + layout tag, implementation slot cross-check), read before and after data
+  with bounded retry across a flip, failing closed on unknown versions; `poolVersion` output field.
+- `poolState` (root export): back-cached pool state with ETag (`fetchPoolState`,
+  `parsePoolState`, `resetPoolStateStore`, per-leg `readAtMs`), `fetchPoolParamsBulk`,
+  `activityCursor` / `fetchActivityAfter`.
+- Full front parity across SDK, CLI and MCP: typed `/v1` read fetchers (summary, timeseries, activity,
+  liquidity, pool params/metrics, density, oracle pushes, safety, assets, md tickers/price/ohlc,
+  indicators), `lpRows`, standalone `buildSwapLiabilityCalls`, root `btrFetch`/`btrFetchRaw`/`btrApi`.
+- One command table drives both `btr` and `btr-mcp` (41 tools). Builds (`build-swap`, `build-approve`,
+  `build-deposit`, `build-withdraw`, `build-debt-swap`) return unsigned `{from,to,data,value}` only.
+- LP and debt-swap floors derive from an on-chain preview; `--slippage-bps` (front default/cap),
+  MCP cap 500 bps; every build reports `lossBps`.
 
 ### Changed (breaking)
 
@@ -123,6 +135,11 @@ that carries its changes too.
 - `batchRiskOpCall` / `claimTreasuryCalls` take the Admin ABI as a required last argument (no
   bundled default: keeps the 176 kB Admin ABI off pages that only build pool exits).
 - CLI `rpcProvider` is `relayProvider` (same relay queue as the front).
+- `formatPercentSig(n, signed?)`: the `sig` parameter is gone; one law for every percent (at least
+  two decimals, three significant figures, four from |v| >= 10, trailing zeros kept).
+- CLI `swap`, `lp deposit|withdraw`, `pools --list` -> `build-swap`, `build-deposit`, `build-withdraw`,
+  `pool-list`. MCP `get_registry`, `list_pools`, `get_roster`, `get_abi`, `list_abis` -> `registry`,
+  `pool_list`, `roster`, `abi`, `abis`; MCP arg `chainId` -> `chain`. `build-withdraw` takes raw LP shares.
 
 ### Changed
 
@@ -133,29 +150,22 @@ that carries its changes too.
 - CLI `metrics` and `risk` (and their MCP tool descriptions) label the yield-hook share `DELEGATED`
   (was `DEPLOYED`); JSON fields `deployedRatio`/`deployedUsd` are unchanged.
 
-## 0.8.0 - 2026-11-23
-
-### Added
-
-- Full front parity across SDK, CLI and MCP: typed `/v1` read fetchers (summary, timeseries, activity,
-  liquidity, pool params/metrics, density, oracle pushes, safety, assets, md tickers/price/ohlc,
-  indicators), `lpRows`, standalone `buildSwapLiabilityCalls`, root `btrFetch`/`btrFetchRaw`/`btrApi`.
-- One command table drives both `btr` and `btr-mcp` (41 tools). Builds (`build-swap`, `build-approve`,
-  `build-deposit`, `build-withdraw`, `build-debt-swap`) return unsigned `{from,to,data,value}` only.
-- LP and debt-swap floors derive from an on-chain preview; `--slippage-bps` (front default/cap),
-  MCP cap 500 bps; every build reports `lossBps`.
-
-### Changed (breaking)
-
-- CLI `swap`, `lp deposit|withdraw`, `pools --list` -> `build-swap`, `build-deposit`, `build-withdraw`,
-  `pool-list`. MCP `get_registry`, `list_pools`, `get_roster`, `get_abi`, `list_abis` -> `registry`,
-  `pool_list`, `roster`, `abi`, `abis`; MCP arg `chainId` -> `chain`. `build-withdraw` takes raw LP shares.
-
 ### Fixed
 
+- RPC transport retries an in-band rate-limit or node-overload error (HTTP 200, e.g. `queue size
+  exceeded`) like a 429, reads only; sends and the nonce read are never re-posted. The overload
+  message is now an `RpcRateLimitError`.
+- A batch answered with one top-level error object rejects every request (was: first rejected, the
+  rest resolved `undefined`); a request missing from a batch response rejects.
+- `solidity.generated.ts` regenerated from the live v12 tree (dex-evm 3b832825) instead of a stale
+  `abi/constants.json`: `KNOWN_FLAGS_MASK` 65531 -> 65535, `MIN_KAPPA_COV_BPS_PEGGED` 10 -> 2;
+  newly exported `OpType.UPDATE_FEE_FLOOR` (16), `STALE_GRACE_BIT` (4),
+  `MAX_STALE_GRACE_FLAGGED_SECS` (10). `HOOK_FLAGS_MASK` stays 1: the live linked PoolConfigLib
+  (0x22169178…) accepts `HOOK_PRE_OUTFLOW` only, not the pin source's 9.
 - Route checks refuse non-positive hop amounts, chained-hop amount mismatches and any leg or approval
   above the requested input; swap slippage applies once per route, not per hop.
 - CLI RPC calls send `gas` (relay refuses anonymous `eth_call` without it).
+- Monad explorer link is monadscan.
 
 ## 0.7.0 - 2026-11-22
 

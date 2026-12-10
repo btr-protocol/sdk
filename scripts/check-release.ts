@@ -1,7 +1,7 @@
 // Release lockstep: package.json, jsr.json, server.json (top + packages[0]) and the top CHANGELOG
 // heading name one version; the heading is dated (`## X.Y.Z - YYYY-MM-DD`). package.json and jsr.json
 // export maps must name the same files. With a tag argument (`v0.9.0`) it must match. Run by test.yml
-// on every PR and by release.yml before any publish.
+// on every PR, by release.yml on tag push, and by hand before a local publish (RELEASING.md).
 import { readFileSync } from 'node:fs';
 
 const json = (f: string) => JSON.parse(readFileSync(f, 'utf8'));
