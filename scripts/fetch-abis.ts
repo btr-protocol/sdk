@@ -215,9 +215,10 @@ function fromSiblings(name: string): unknown[] | null {
 }
 
 /** Each facet's artifact ∪ the events and errors of every library it links, transitively, less
- *  the target's `drop` list. Constructors are left out: one address answers several contracts
- *  (v14), so no single constructor describes it. Two facets declaring one signature differently
- *  is a hard failure, never a pick. */
+ *  the target's `drop` list. A multi-facet target leaves constructors out: one address answers
+ *  several contracts (v14), so no single constructor describes it. A one-contract target keeps its
+ *  constructor, as dex-evm `abi/` and the backend publish it (one rule, one hash on both sides).
+ *  Two facets declaring one signature differently is a hard failure, never a pick. */
 function fromDexEvm(t: Target): unknown[] {
   const artifact = (file: string) =>
     JSON.parse(readFileSync(join(DEX_EVM as string, 'out', file), 'utf8')) as {
@@ -229,7 +230,7 @@ function fromDexEvm(t: Target): unknown[] {
   const drop = new Set<string>(t.drop);
   const dropped = new Set<string>();
   const add = (e: Entry) => {
-    if (e.type === 'constructor') return;
+    if (e.type === 'constructor' && t.facets.length > 1) return;
     const k = `${e.type}:${sigOf(e)}`;
     if (drop.has(k)) {
       dropped.add(k);
