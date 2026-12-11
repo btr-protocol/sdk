@@ -95,7 +95,7 @@ d('live Monad core pool (v14)', () => {
     async () => {
       expect(await readStorageVersion(provider, POOL)).toBe(14);
       const r = await readPoolAbi(provider, POOL);
-      expect(r.generation).toBe('pool-v2-s14');
+      expect(r.generation).toBe('pool-v14-s14');
       expect(String(abiHash(r.abi as unknown[]))).toBe(lock.chains['143'].pins.Pool);
       expect((await implOf(POOL)).toLowerCase()).toBe(lock.chains['143'].source.pool_impl);
     },

@@ -18,14 +18,14 @@
   },
   "chains": {
     "143": {
-      "generation": "pool-v2-s14",
+      "generation": "pool-v14-s14",
       "source": {
         "storage_version": 14,
         "pool_impl": "0x65c69e0c369c8e6b2ef90859439ed7c63e1fb9ed",
         "admin_impl": "0xd08aa97a9d8f86bf52e3966ca9318b5b479d0676",
         "flash_impl": "0xfee763be01705f95003cc7992b06f4d3dcff3b25",
-        "dex_evm_commit": "236ab4fdd2887dff55180966bb13e3edea120320",
-        "shared_commit": "00df7bfda0060cbad7bf682caa1907d116ac7391"
+        "dex_evm_commit": "e3472d0fb706c5ad28d0f0a3cca7649e47d0ae4a",
+        "shared_commit": "ccebe7e9ee623a29ecaf119b90fe41a18b112b01"
       },
       "pins": {
         "Admin": "0xafd9c78d5ea90a20ac7eea7f48ef2e7e76e1ee7c94b8a5b301e6b038abfff7d0",
