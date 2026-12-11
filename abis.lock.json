@@ -3,7 +3,7 @@
     "generation": "build-head",
     "pins": {
       "Pool": "0x35354dc9ef990b7ed6a5486cb27c874024d9bf9427d26d7015a57200e41eed55",
-      "Admin": "0xafd9c78d5ea90a20ac7eea7f48ef2e7e76e1ee7c94b8a5b301e6b038abfff7d0",
+      "Admin": "0x6214d389a807a814b4738fdbd454b7dd8b94bef6f7d9cc6c847c11c7f934d62f",
       "PoolFactory": "0x3b19d35c7f0287a41b91bd8f4943bb56e34fed2d260611732c86765f8f658375",
       "AccessControl": "0x9146809c3666b9ab3ec7382ae4b4e3ca3cbcb967fb193ce7f26aded1bc6fc06f",
       "Router": "0x0088080981cb0e9266e4303d6af714440ee9f8547874f0a9223d43f405b86acd",
@@ -28,12 +28,12 @@
         "shared_commit": "ccebe7e9ee623a29ecaf119b90fe41a18b112b01"
       },
       "pins": {
-        "Admin": "0xafd9c78d5ea90a20ac7eea7f48ef2e7e76e1ee7c94b8a5b301e6b038abfff7d0",
+        "Admin": "0x6214d389a807a814b4738fdbd454b7dd8b94bef6f7d9cc6c847c11c7f934d62f",
         "LPToken": "0x2af271e015aeec368ae2a9e61efb3b84bc72c01f9594bc9f940d21b80849960c",
         "AccessControl": "0x44113180bf658a5b0bd6c6faee183c57a571a9f204651e89e568c574ec7c8449",
         "Pool": "0x35354dc9ef990b7ed6a5486cb27c874024d9bf9427d26d7015a57200e41eed55",
         "PoolFactory": "0x9954ea291ce8bb92024b22d16eb079aabb789bc49b7706ff8d2256470193f31e",
-        "Flash": "0xb61a1e6ec2ed017390ff70e94cc145c3e81b326a8bc3caa0b98bef2b842498d4",
+        "Flash": "0xce8814c5ee85f547d349088b8d0f0fe620b04643ebb6f9de1189a8069031c834",
         "MarkStore": "0x1b95f400bd455c13d35be502977f1bb01d11cf1b3a9b66e5146bc4ef1ceb91ec"
       },
       "previous": {
