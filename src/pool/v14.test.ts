@@ -177,7 +177,7 @@ describe('v14 flags', () => {
 describe('version -> ABI generation', () => {
   test('each storageVersion picks its own generation, unknown ones throw', () => {
     expect(abiGenerationOf(14)).toBe(ABI_GENERATION);
-    expect(ABI_GENERATION).toBe('pool-v2-s14');
+    expect(ABI_GENERATION).toBe('pool-v14-s14');
     expect(abiGenerationOf(12)).toBe('pool-v2-s12e');
     expect(abiGenerationOf(7)).toBe('pool-v1-s7');
     for (const v of [0, 10, 13, 15]) expect(() => abiGenerationOf(v)).toThrow('no ABI generation');
@@ -277,7 +277,7 @@ describe('readers', () => {
 
   test('readPoolAbi picks the bundled generation by storageVersion', async () => {
     const r = await readPoolAbi(pool({ storageVersion: () => [14n] }), POOL);
-    expect(r.generation).toBe('pool-v2-s14');
+    expect(r.generation).toBe('pool-v14-s14');
     expect(String(abiHash(r.abi as unknown[]))).toBe(lock.chains['143'].pins.Pool);
     const old = await readPoolAbi(pool({ storageVersion: () => [12n] }), POOL);
     expect(String(abiHash(old.abi as unknown[]))).toBe(

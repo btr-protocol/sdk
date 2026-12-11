@@ -160,7 +160,7 @@ describe('fetchAbi serves the earlier generations on request', () => {
       resetFetchAbiCacheForTest();
       const v1 = readAbi(join(repo, 'abis/generations/pool-v1-s7/Pool.json'));
       const v2 = readAbi(join(repo, 'abis/generations/pool-v2-s12e/Pool.json'));
-      const v14 = readAbi(join(repo, 'abis/generations/pool-v2-s14/Pool.json'));
+      const v14 = readAbi(join(repo, 'abis/generations/pool-v14-s14/Pool.json'));
       expect(await fetchAbi('Pool', 143, 'pool-v1-s7')).toEqual(v1);
       expect(await fetchAbi('Pool', 143, 'pool-v2-s12e')).toEqual(v2);
       expect(await fetchAbi('Pool', 143)).toEqual(v14);
@@ -291,7 +291,7 @@ describe('the SDK is pinned to one explicit ABI generation', () => {
   const body = JSON.stringify(POOL_ABI);
 
   test('lock generation and Pool pin equal the constant and the bundled build-head Pool', () => {
-    expect(ABI_GENERATION).toBe('pool-v2-s14');
+    expect(ABI_GENERATION).toBe('pool-v14-s14');
     expect(lockJson.chains['143'].generation).toBe(ABI_GENERATION);
     expect(lockJson.chains['143'].source.storage_version).toBe(14);
     expect(lockJson.chains['143'].source.dex_evm_commit).toMatch(/^[0-9a-f]{40}$/);

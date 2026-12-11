@@ -131,6 +131,6 @@ test('fetchAbiWithMeta names the bundled generation without a request', async ()
     throw new Error('bundled ABI went to wire');
   }) as unknown as typeof fetch;
   const meta = await fetchAbiWithMeta('Pool');
-  expect(meta).toMatchObject({ generation: 'pool-v2-s14', chainId: 143 });
+  expect(meta).toMatchObject({ generation: 'pool-v14-s14', chainId: 143 });
   expect(meta.abi).toBe(await fetchAbi('Pool', 143));
 });

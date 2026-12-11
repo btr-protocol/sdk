@@ -106,15 +106,12 @@ const TARGETS = [
     ],
     /** Entries in the dex-evm artifacts the LIVE pool does not answer (no selector in its runtime,
      *  checked by `test/live-v14.test.ts`). Facet-own immutable getters: PoolCold routes their
-     *  selectors to ColdAdmin, which has none. Post-v14 on dex-evm main (d1119876/20435e33, the
-     *  class hMax lever): not in the live impl 0x65c69e0c. */
+     *  selectors to ColdAdmin, which has none. Re-pin from the ops dex-evm.pin commit only. */
     drop: [
       'function:LP_ADMIN()',
       'function:HOOKS_ADMIN()',
       'function:REF_ADMIN()',
       'function:MIGRATOR_ADMIN()',
-      'function:adminSetClassHMax(uint8,uint256,bool)',
-      'event:ClassHMaxUpdated(uint8,uint256,bool)',
     ],
   },
   {
@@ -127,11 +124,7 @@ const TARGETS = [
     events: [],
     pins: { 'requestOp(address,uint8,bytes32,bytes)': '0xf548551a' },
     facets: ['Admin'],
-    /** Post-v14 on dex-evm main (20435e33): not in the live Admin impl 0xd08aa97a. */
-    drop: [
-      'function:executeUpdateClassHMax(address,uint8)',
-      'function:tightenClassHMax(address,uint8,uint256)',
-    ],
+    drop: [],
   },
 ] as const;
 
