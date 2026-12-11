@@ -8,8 +8,12 @@ removal moves to a later major.
 
 ### Changed
 
-- `ABI_GENERATION` is `pool-v14-s14`, the id the back serves for the live v14 pool; chain-143
-  ABIs re-pinned from dex-evm `e3472d0f` (the ops pin). Pins are unchanged.
+- `ABI_GENERATION` is `pool-v14-s14` (was `pool-v14-s14` in 1.0.0), the id the back serves for the
+  live v14 pool; code that pins the old id must switch. Chain-143 ABIs re-pinned from dex-evm
+  `e3472d0f` (the ops pin). The bundled Admin and Flash ABIs (`abis/Admin.json`,
+  `fetchAbi('Admin'|'Flash', 143)`) and their pins now carry the contract's `constructor` entry, as
+  dex-evm `abi/` publishes it; code that iterates them sees one more entry. Pool and MarkStore pins
+  are unchanged.
 - `PoolRiskParams` and `ProtocolMetricsSummary` match what the back serves for v14: `haltAnchor`
   is now `anchorHalt: boolean | null`; `flashFeeBps`, `solvencyArmed`, `refFeedId`, `refPrimary`
   and `refGate` are gone (v14 has none); `refBandBps` is `number | null`; coverage aggregates are
