@@ -110,6 +110,58 @@ function f(a: bigint): bigint {
   return a <= IMPACT_Q ? a * a * a * a : Q4 + 4n * Q3 * (a - IMPACT_Q);
 }
 
+/** `MarkWordLib` stale law defaults: a 0 field of the lane class's CLS_C entry reads these. */
+export const GRACE_S = 3n;
+export const FGRACE_S = 10n;
+
+/**
+ * `MarkWordLib.staleThresholds`: (grace, free window) of a leg, in seconds. `ttl` = the lane's class
+ * ttl (s); `flagged` = the leg's STALE_GRACE flag; `clsC` = the lane class's 36-bit CLS_C entry
+ * (grace u8 | flagged grace u8 << 8 | ...; 0 for an unclassed lane); `codes` = the leg's KEY grace
+ * codes (u20 @232: graceSecs + 1 | flaggedGraceSecs + 1 << 10; they override the class and the
+ * horizon); `hz` = the lane's horizon (`horizonOf`: S_HORIZON byte capped at the class hMax, 0 when
+ * hMax is 0). Both capped at ttl/2; a horizon only relaxes the free window.
+ */
+export function staleThresholds(
+  ttl: bigint,
+  flagged: boolean,
+  clsC: bigint,
+  codes: bigint,
+  hz: bigint,
+): { grace: bigint; free: bigint } {
+  const half = ttl / 2n;
+  let g = clsC & M8;
+  let fg = (clsC >> 8n) & M8;
+  if (codes !== 0n) {
+    g = (codes & 0x3ffn) - 1n;
+    fg = (codes >> 10n) - 1n;
+    hz = 0n;
+  } else {
+    if (g === 0n) g = GRACE_S;
+    if (fg === 0n) fg = FGRACE_S;
+  }
+  const grace = g < half ? g : half;
+  let free = flagged ? (fg < half ? fg : half) : grace;
+  if (hz !== 0n) {
+    const hh = hz < half ? hz : half;
+    if (hh > free) free = hh;
+    if (free < grace) free = grace;
+  }
+  return { grace, free };
+}
+
+/** `ImpactFloorLib.ageFrom`: the floor's age origin, obs + the stale free window (D-068 (4)). */
+export function floorAgeFrom(
+  obs: bigint,
+  ttl: bigint,
+  flagged: boolean,
+  clsC: bigint,
+  codes: bigint,
+  hz: bigint,
+): bigint {
+  return obs + staleThresholds(ttl, flagged, clsC, codes, hz).free;
+}
+
 /**
  * `ImpactFloorLib._bump`: the swap bump added to `adj` and the AL to store with tD = now. kB = 0:
  * no bump, AL 0. Armed at tA = tD − (AL − 1) (pre-write C3), dt = now − tA (0 if the clock reads
@@ -165,8 +217,9 @@ export function swapBumpAdj(mark: bigint, c3: bigint, now: bigint, disp: bigint)
 /**
  * `ImpactFloorLib.step`: one armed leg's floor and swap bump on `px` (the edge price after the v14
  * clamp) and the C3 word after it. Unchanged (px, c3) when disarmed (A = 0), on vol 0 or when u
- * floors to 0 (such a swap neither pays the bump nor arms it). `obs` = the lane's observation
- * second (`now` for an INTERNAL leg); `disp` = the leg's disp_live at this swap (`impactDisp`, the
+ * floors to 0 (such a swap neither pays the bump nor arms it). `ageFrom` = the second the age term
+ * starts counting (D-068 (4), `floorAgeFrom`: the mark's observation second plus its stale free
+ * window; ≥ `now` for an INTERNAL leg), so g10 = 10 + LAM·min(age past the free window, CAP); `disp` = the leg's disp_live at this swap (`impactDisp`, the
  * dispersion its curve walk used); `coop` = a CoopArb heal fill (no swap bump, still arms;
  * a quote is a public fill: false); `now` = block.timestamp. Sell: px − adj (≥ 1); buy: px + adj,
  * adj = floor + bump capped at mark·MAXD. D' = clamp(D + s·u, ±Q) (arms on |D'| ≥ UA), tD = now, AL.
@@ -177,7 +230,7 @@ export function impactStep(
   vol: bigint,
   s0: bigint,
   c3: bigint,
-  obs: bigint,
+  ageFrom: bigint,
   disp: bigint,
   selling: boolean,
   now: bigint,
@@ -197,7 +250,7 @@ export function impactStep(
   }
   let adj = 0n;
   if (c !== 0n) {
-    const age = obs >= now ? 0n : now - obs;
+    const age = ageFrom >= now ? 0n : now - ageFrom;
     const cap = (p >> 24n) & M8;
     const g10 = 10n + ((p >> 16n) & M8) * (age < cap ? age : cap);
     const num = mark * ((p & M16) * g10) * c;

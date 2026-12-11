@@ -811,7 +811,10 @@ export async function impact(a: Args): Promise<Res> {
     BigInt(leg.vegaBps),
     BigInt(leg.minDispersionPbps),
   );
-  const push = (out: boolean) => (bump ? B.legBump(bump, leg, out, now).b.toString() : '0');
+  // D-068: rate in 1e-7 of gross (kBp σ tenths × the lane σ), shown in bps
+  const bl = { oracleBits: leg.oracleBits, sigmaPbps: BigInt(marks.primary.sigmaPbps) };
+  const push = (out: boolean) =>
+    bump ? (Number(B.legBump(bump, bl, out, now)) / 1000).toString() : '0';
   const view = {
     ...head,
     v15: true,

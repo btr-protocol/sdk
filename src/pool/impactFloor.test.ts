@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import vectors from '../../test/fixtures/impact-vectors-v15.json';
+import * as SF from './impactFloor.js';
 import {
   C3_IMP_AL,
   C3_IMP_D,
@@ -243,4 +244,38 @@ describe('params and helpers', () => {
 test('edge out at the floored price (lift 1)', () => {
   expect(impactEdgeOut(2n * E18, MARK, true)).toBe(6000n * E18);
   expect(impactEdgeOut(6000n * E18, MARK, false)).toBe(2n * E18);
+});
+
+describe('ImpactFloorLib.ageFrom / MarkWordLib.staleThresholds (D-068 (4))', () => {
+  test('free window: class default 3 s, flagged 10 s, codes, horizon, ttl/2 cap', () => {
+    const { staleThresholds: th, floorAgeFrom } = SF;
+    expect(th(345n, false, 0n, 0n, 0n)).toEqual({ grace: 3n, free: 3n });
+    expect(th(345n, true, 0n, 0n, 0n)).toEqual({ grace: 3n, free: 10n });
+    expect(th(4n, true, 0n, 0n, 0n)).toEqual({ grace: 2n, free: 2n });
+    expect(th(345n, false, 5n | (12n << 8n), 0n, 0n)).toEqual({ grace: 5n, free: 5n });
+    expect(th(345n, false, 0n, 2n | (8n << 10n), 60n)).toEqual({ grace: 1n, free: 1n });
+    expect(th(345n, false, 0n, 0n, 60n)).toEqual({ grace: 3n, free: 60n });
+    expect(th(345n, false, 0n, 0n, 250n)).toEqual({ grace: 3n, free: 172n });
+    expect(floorAgeFrom(1000n, 345n, false, 0n, 0n, 0n)).toBe(1003n);
+  });
+
+  test('a mark inside the free window pays the base g10 (age 0)', () => {
+    const c3 = (1000n | (40n << 16n) | (5n << 24n)) << C3_IMP_P;
+    const now = 2000n;
+    const at = (from: bigint) =>
+      impactStep(
+        10n ** 18n,
+        10n ** 18n,
+        10n ** 22n,
+        ((10n ** 24n) << 128n) | (10n ** 24n),
+        c3,
+        from,
+        0n,
+        false,
+        now,
+      ).px;
+    const inside = at(SF.floorAgeFrom(now - 3n, 345n, false, 0n, 0n, 0n));
+    expect(inside).toBe(at(now));
+    expect(at(SF.floorAgeFrom(now - 5n, 345n, false, 0n, 0n, 0n))).toBeGreaterThan(inside);
+  });
 });

@@ -288,11 +288,26 @@ export {
   impactEdgeOut,
   impactParams,
   impactSize,
+  floorAgeFrom,
   impactStep,
+  staleThresholds,
   swapBumpAdj,
 } from './impactFloor.js';
 export type { BumpLeg, BumpState } from './tollBump.js';
-export { bumpBpsAt, bumpToll, entryOf, legBump, tollOf } from './tollBump.js';
+export {
+  bumpToll,
+  decayOf,
+  entryOf,
+  kBpOf,
+  kTrigOf,
+  legBump,
+  MAX_RATE,
+  packBump,
+  RATE,
+  rateAt,
+  tollOf,
+  trips,
+} from './tollBump.js';
 export type { CovTerms, KneeTerms } from './cov.js';
 export { decodeCovBits, decodeKneeBits, kappaBps } from './cov.js';
 export type { PoolGates } from './flags.js';
