@@ -297,8 +297,8 @@ function writeGeneration(t: Target, abi: unknown[]): void {
   chain143.generation = ABI_GENERATION;
   chain143.pins[t.name] = abiHash(abi);
 }
-async function recordSource(): Promise<void> {
-  if (!(REPIN && DEX_EVM)) return;
+/** The checkout's commits (dex-evm and its `../shared`); refuses tracked `src` edits. */
+async function checkoutSource(): Promise<{ dex_evm_commit: string; shared_commit: string }> {
   const head = async (dir: string) =>
     (await $`git -C ${dir} rev-parse HEAD`.quiet()).stdout.toString().trim();
   const dirty = (
@@ -308,11 +308,14 @@ async function recordSource(): Promise<void> {
     .trim();
   if (dirty)
     throw new Error(`fetch-abis: ${DEX_EVM} has tracked src edits; re-pin from a clean tree`);
-  chain143.source = {
-    ...chain143.source,
+  return {
     dex_evm_commit: await head(DEX_EVM as string),
     shared_commit: await head(join(DEX_EVM as string, '..', 'shared')),
   };
+}
+async function recordSource(): Promise<void> {
+  if (!(REPIN && DEX_EVM)) return;
+  chain143.source = { ...chain143.source, ...(await checkoutSource()) };
 }
 
 function write(t: Target, abi: unknown[], note: string): void {
@@ -324,6 +327,84 @@ function write(t: Target, abi: unknown[], note: string): void {
     join(root, t.file),
     `// GENERATED — do not edit, do not commit. Rebuild with \`bun run fetch-abis\`.\n// Backend getAbi SSoT (GET {api}/v1/abis/${t.name}). ${t.doc} [${note}]\nimport type { Abi } from '../eth/abi.js';\n\nexport const ${t.symbol}: Abi = ${JSON.stringify(abi, null, 2)};\n`,
   );
+}
+
+/** Chain-143 generation files with no build-head export (`src/abis/Flash.ts` is a static surface):
+ *  written and pinned only on a dex-evm re-pin. Contracts the upgrade did not touch (PoolFactory,
+ *  AccessControl, LPToken, MarkStore) carry the previous generation's file and pin. */
+const GENERATION_ONLY = [
+  {
+    name: 'Flash',
+    fns: ['flashLoan', 'flashFee', 'FACTORY'],
+    pins: {},
+    surface: [],
+    events: [],
+    facets: ['Flash'],
+    drop: [],
+  },
+] as unknown as Target[];
+/** A STAGED generation (`BTR_ABI_GEN` other than the live `ABI_GENERATION`): a kernel upgrade's
+ *  ABIs, bundled beside the live generation before the upgrade executes, so every pool decodes
+ *  through the generation its own `storageVersion()` names on either side of the upgrade
+ *  (`abiGenerationOf`). Written from a built dex-evm checkout only, to
+ *  `abis/generations/<gen>/`, pinned under `chains.143.staged.<gen>`; the build-head exports, the
+ *  snapshot and the bundled pins stay on the live generation. Contracts the upgrade does not
+ *  replace carry the live generation's file and pin. One command per freeze:
+ *
+ *   BTR_DEX_EVM=<built dex-evm> BTR_ABI_GEN=pool-v15-s15 BTR_ABI_UPDATE=1 bun scripts/fetch-abis.ts */
+const STAGED_GEN = process.env.BTR_ABI_GEN;
+/** The facets a staged generation's Pool answers from (v15: `PoolPush` owns `publishMarks`,
+ *  `ColdSolv` the solvency levers). The `drop` list is the target's own. */
+const STAGED_POOL_FACETS: Record<string, string[]> = {
+  'pool-v15-s15': [
+    'PoolHot',
+    'PoolPush',
+    'PoolCold',
+    'ColdAdmin',
+    'ColdLP',
+    'ColdHooks',
+    'ColdRef',
+    'ColdSolv',
+    'PoolMigratorV14',
+  ],
+};
+if (STAGED_GEN && STAGED_GEN !== ABI_GENERATION) {
+  if (!(REPIN && DEX_EVM))
+    throw new Error('fetch-abis: a staged generation needs BTR_DEX_EVM and BTR_ABI_UPDATE=1');
+  const facets = STAGED_POOL_FACETS[STAGED_GEN];
+  const sv = Number(/-s(\d+)$/.exec(STAGED_GEN)?.[1]);
+  if (!facets || !Number.isInteger(sv))
+    throw new Error(`fetch-abis: unknown staged generation ${STAGED_GEN}`);
+  const dir = join(root, 'abis', 'generations', STAGED_GEN);
+  mkdirSync(dir, { recursive: true });
+  const pins: Record<string, string> = {};
+  const targets = [
+    ...TARGETS.map((t) => (t.name === 'Pool' ? { ...t, facets } : t)),
+    ...GENERATION_ONLY,
+  ] as Target[];
+  for (const t of targets) {
+    const abi = fromDexEvm(t);
+    checkShape(t, abi);
+    checkSurface(t, abi);
+    writeFileSync(join(dir, `${t.name}.json`), `${JSON.stringify(abi, null, 2)}\n`);
+    pins[t.name] = abiHash(abi);
+    console.log(`fetch-abis: staged ${STAGED_GEN} ${t.name} ${pins[t.name]}`);
+  }
+  for (const [name, pin] of Object.entries(chain143.pins)) {
+    if (pins[name]) continue;
+    const live = join(root, 'abis', 'generations', ABI_GENERATION, `${name}.json`);
+    writeFileSync(join(dir, `${name}.json`), readFileSync(live));
+    pins[name] = pin;
+    console.log(`fetch-abis: staged ${STAGED_GEN} ${name} carried from ${ABI_GENERATION}`);
+  }
+  const c = publication.chains['143'];
+  c.staged = {
+    ...c.staged,
+    [STAGED_GEN]: { storage_version: sv, pins, source: await checkoutSource() },
+  };
+  writeFileSync(lockPath, `${JSON.stringify(publication, null, 2)}\n`);
+  console.log('fetch-abis: abis.lock.json staged — REVIEW THE DIFF before committing');
+  process.exit(0);
 }
 
 /** Ordered sources. Each is tried in turn and each must clear the pin; the first that does wins.
@@ -385,20 +466,6 @@ for (const t of TARGETS) {
   );
 }
 
-/** Chain-143 generation files with no build-head export (`src/abis/Flash.ts` is a static surface):
- *  written and pinned only on a dex-evm re-pin. Contracts the upgrade did not touch (PoolFactory,
- *  AccessControl, LPToken, MarkStore) carry the previous generation's file and pin. */
-const GENERATION_ONLY = [
-  {
-    name: 'Flash',
-    fns: ['flashLoan', 'flashFee', 'FACTORY'],
-    pins: {},
-    surface: [],
-    events: [],
-    facets: ['Flash'],
-    drop: [],
-  },
-] as unknown as Target[];
 if (REPIN && DEX_EVM) {
   for (const t of GENERATION_ONLY) {
     const abi = fromDexEvm(t);

@@ -81,7 +81,9 @@ test('all deployed artifacts match chain/generation lock pins', async () => {
   const c = lock.chains['143'];
   const sets: [string, Record<string, string>][] = [
     [c.generation, c.pins],
-    ...Object.entries(c.previous).map(([g, p]) => [g, p.pins] as [string, Record<string, string>]),
+    ...[c.previous, c.staged].flatMap((m) =>
+      Object.entries(m).map(([g, p]) => [g, p.pins] as [string, Record<string, string>]),
+    ),
   ];
   for (const [generation, pins] of sets)
     for (const [name, pin] of Object.entries(pins)) {
