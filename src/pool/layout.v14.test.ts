@@ -21,8 +21,19 @@ import {
   v14LegBase,
 } from './layout.v14.generated';
 import {
+  V15_COLD_HI_TEXT,
+  V15_HI_TEXT,
+  V15_SLOTS,
+  v15HiColdRec,
+  v15HiLegBase,
+} from './layout.v15.generated';
+import {
+  LAYOUT_TAG_V15,
   UnsupportedPoolLayout,
+  idxOfRho,
+  isV15Layout,
   mappingBase,
+  readBumpState,
   readClassHead,
   readCurve,
   readCustody,
@@ -198,8 +209,8 @@ describe('v14 layout detection', () => {
         UnsupportedPoolLayout,
       );
     }
-    // version 14 but the tag says 13 (or 0): never assume latest
-    for (const tag of [0, 13, 15]) {
+    // version 14 but the tag says 13, 16 (or 0): never assume latest (15 = v15, below)
+    for (const tag of [0, 13, 16]) {
       const slots = v14Slots();
       slots.set(V14_SLOTS.POOL_HOT, word(put(0n, 112, 32, tag)));
       await expect(readPoolLayout(providerWith(14, slots), POOL)).rejects.toBeInstanceOf(
@@ -427,5 +438,136 @@ describe('v14 slot constants', () => {
     expect(V14_SLOTS.CURVE_INDEX).toBe(496n);
     expect(V14_COLD.CURVE_ID).toEqual([0, 160, 16]);
     expect(V14_COLD.MAX_LIAB_WEIGHT_BPS).toEqual([3, 0, 16]);
+  });
+});
+
+describe('v15 (storageVersion 15, tag 15): migrated pool read from chain', () => {
+  /** WETH armed in C3 (seed A 1000 / LAM 40 / CAP 5 / H 2 / DZ 20000, D 5000, tD 1_765_000_000). */
+  const C3_HIGH =
+    ((1000n | (40n << 16n) | (5n << 24n) | (2n << 32n) | (20_000n << 40n)) << 144n) |
+    (1_765_000_000n << 112n) |
+    (5000n << 88n);
+  /** A leg on the hi page: id 70, lane 71, token probe home 200 (TOKEN_INDEX word 6 = slot 9). */
+  const HI_ID = 70;
+  const HI_TOKEN = tok(199);
+  /** ρ for idx 3·2^59 (~1.73e18) at L 2^100: m 3·2^61, e 26 (idx = ⌊L·m·2^e / 2^128⌋). */
+  const HI_L = 1n << 100n;
+  const HI_RHO = (3n << 61n) | (26n << 63n);
+  const HI_IDX = 3n << 59n;
+  const v15Slots = (opts: { tag?: number; profile?: number } = {}) => {
+    const s = v14Slots();
+    // POOL_HOT: u8 tag 15 at 112 (bits 120.. are ZACC); legCount/curveCount moved to POOL_COLD
+    let pool = BigInt(s.get(V14_SLOTS.POOL_HOT)!);
+    pool &= ~((0xffffffffn << 112n) | (0xffffffffffffn << 16n));
+    pool |= BigInt(opts.tag ?? 15) << 112n;
+    s.set(V14_SLOTS.POOL_HOT, word(pool));
+    s.set(
+      V15_SLOTS.POOL_COLD,
+      word(put(put(put(0n, 8, 8, 14), 16, 8, 13), 64, 8, opts.profile ?? 0)),
+    );
+    s.set(v14ColdRec(idxOf('WETH'))! + 3n, word(C3_HIGH | 100n));
+    s.set(V15_SLOTS.BUMP_AT, word(1_765_000_000n));
+    s.set(V15_SLOTS.BUMP_LANES, word(1n << 7n));
+    s.set(V15_SLOTS.CLS_E, word(100n | (30n << 12n)));
+    s.set(V15_SLOTS.BUMP_LANES_HI, word(1n << 7n));
+    // hi leg: index entry at lane 200 (word 6 -> slot 9), record and cold record on the hi pages
+    s.set(9n, word(put(0n, 8 * (200 & 31), 8, HI_ID + 1)));
+    const base = v15HiLegBase(HI_ID);
+    let key = BigInt(FLAGS.WETH);
+    key = put(key, 16, 5, 18);
+    key = put(key, 21, 6, HI_ID & 63);
+    key = put(key, 254, 1, 1); // leg id hi bit
+    key = put(key, 27, 8, (71 & 63) | 128); // lane 71 low bits | UOA
+    key = put(key, 253, 1, 1); // lane hi bit
+    s.set(base, word(5n | (HI_L << 128n)));
+    s.set(base + 1n, word(HI_RHO));
+    s.set(base + 2n, word(key));
+    s.set(base + 3n, word(BigInt(HI_TOKEN)));
+    s.set(v15HiColdRec(HI_ID), word(BigInt(tok(0)) | (1n << 160n)));
+    // lane 71 = hi lane 7: the lane-7 word and class table on MARKS_HI / LANE_CLS_HI
+    s.set(V15_SLOTS.MARKS_HI + 1n, LANE7);
+    s.set(V15_SLOTS.LANE_CLS_HI, `0x${CLS[0]}`);
+    return s;
+  };
+
+  test('15/15 is a v14-record pool flagged v15; profile from POOL_COLD', async () => {
+    const info = await readPoolLayout(providerWith(15, v15Slots()), POOL);
+    expect(info).toMatchObject({
+      storageVersion: 15,
+      layoutTag: LAYOUT_TAG_V15,
+      layout: 14,
+      closedGates: 2,
+      profile: 0,
+    });
+    expect(isV15Layout(info)).toBe(true);
+    expect(isV15Layout(await readPoolLayout(providerWith(14, v14Slots()), POOL))).toBe(false);
+  });
+
+  test('a version and tag that disagree, or a bad POOL_COLD profile, fail closed', async () => {
+    for (const [v, slots] of [
+      [15, v15Slots({ tag: 14 })],
+      [14, v15Slots()],
+      [15, v14Slots()],
+      [15, v15Slots({ profile: 2 })],
+    ] as const)
+      await expect(readPoolLayout(providerWith(v, slots), POOL)).rejects.toBeInstanceOf(
+        UnsupportedPoolLayout,
+      );
+  });
+
+  test('impactC3: whole word on v15, bits >= 88 cleared on v14', async () => {
+    const weth = tok(idxOf('WETH'));
+    const v15 = await readLegV14(providerWith(15, v15Slots()), POOL, weth);
+    expect(v15.impactC3).toBe(C3_HIGH | 100n);
+    expect(v15.maxLiabWeightBps).toBe(100);
+    const s14 = v14Slots();
+    s14.set(v14ColdRec(idxOf('WETH'))! + 3n, word(C3_HIGH | 100n));
+    expect((await readLegV14(providerWith(14, s14), POOL, weth)).impactC3).toBe(100n);
+  });
+
+  test('readBumpState: S_BUMP_* + LANE_CLS and the hi lanes on v15, null on v14', async () => {
+    expect(await readBumpState(providerWith(15, v15Slots()), POOL)).toEqual({
+      at: 1_765_000_000n,
+      lanes: 1n << 7n,
+      entries: 100n | (30n << 12n),
+      laneCls: BigInt(`0x${CLS[0]}`),
+      lanesHi: 1n << 7n,
+      laneClsHi: BigInt(`0x${CLS[0]}`),
+    });
+    expect(await readBumpState(providerWith(14, v14Slots()), POOL)).toBeNull();
+  });
+
+  test('a leg past id 64: 256-lane index, hi record, rho index, lane past 64', async () => {
+    const p = providerWith(15, v15Slots());
+    const leg = await readLegV14(p, POOL, HI_TOKEN);
+    expect(leg).toMatchObject({
+      token: HI_TOKEN,
+      reserves: 5n,
+      liabilities: HI_L,
+      liquidityIndexWad: HI_IDX,
+      lane: 71,
+      decimals: 18,
+    });
+    expect(await readOracleConfig(p, POOL, HI_TOKEN)).toEqual({ lane: 71, mode: 0, quoteUnit: 1 });
+    // lane 71 reads MARKS_HI / LANE_CLS_HI exactly as lane 7 reads MARKS / LANE_CLS
+    expect(await readMarks(p, POOL, HI_TOKEN, 1_790_609_870)).toEqual(
+      await readMarks(p, POOL, tok(idxOf('WETH')), 1_790_609_870),
+    );
+    // the v14 records still read on v15 (ids < 64, 128-lane words 0..3 of the 256-lane index)
+    expect((await readLegV14(p, POOL, tok(idxOf('USDC')))).liquidityIndexWad).toBe(
+      idxOfRho(10n ** 18n, 2000n),
+    );
+  });
+
+  test('idxOfRho mirrors LayoutV14Lib.idxOf (L0 tag, e < 128, e >= 128)', () => {
+    expect(idxOfRho((1n << 71n) | 5n, 0n)).toBe(5n);
+    expect(idxOfRho(HI_RHO, HI_L)).toBe(HI_IDX);
+    expect(idxOfRho(1n | (130n << 63n), 3n)).toBe(12n);
+  });
+
+  test('hashed hi roots derive from their texts', () => {
+    const root = (t: string) => (BigInt(keccak256(new TextEncoder().encode(t))) >> 128n) & ~127n;
+    expect(V15_SLOTS.HI as bigint).toBe(root(V15_HI_TEXT));
+    expect(V15_SLOTS.COLD_HI as bigint).toBe(root(V15_COLD_HI_TEXT));
   });
 });

@@ -274,16 +274,68 @@ export type {
   RiskConfig,
 } from './storage.js';
 export {
+  LAYOUT_TAG_V15,
+  POOL_VERSION_V15,
   UnsupportedPoolLayout,
+  idxOfRho,
+  isV15Layout,
+  readBumpState,
   readPoolGates,
   readPoolLayout,
   readPoolVersion,
   readLegV14,
 } from './storage.js';
+export type { ImpactParams } from './impactFloor.js';
+export {
+  C3_IMP_AL,
+  IMPACT_MAX_KB,
+  IMPACT_Q,
+  decodeImpactOf,
+  impactArmAge,
+  impactBump,
+  impactDecayed,
+  impactDisp,
+  impactEdgeOut,
+  impactPaidArm,
+  impactParams,
+  impactParamsWord,
+  impactSize,
+  floorAgeFrom,
+  impactStep,
+  staleThresholds,
+  swapBumpAdj,
+} from './impactFloor.js';
+export type { BumpLeg, BumpState } from './tollBump.js';
+export {
+  bumpToll,
+  decayOf,
+  entryOf,
+  kBpOf,
+  kTrigOf,
+  legBump,
+  MAX_RATE,
+  packBump,
+  RATE,
+  rateAt,
+  tollOf,
+  trips,
+} from './tollBump.js';
 export type { CovTerms, KneeTerms } from './cov.js';
 export { decodeCovBits, decodeKneeBits, kappaBps } from './cov.js';
-export type { LegFlagsV14, PoolGates, PoolSwapState } from './flags.js';
-export { POOL_HALT_V14, canSwap, canonicalFlags, legFlagsV14, v12FlagsOfV13 } from './flags.js';
+export type { HaltLift, HaltReason, LegFlagsV14, PoolGates, PoolSwapState } from './flags.js';
+export {
+  HALT_REASON,
+  HALT_REASON_FLAG,
+  POOL_HALT_V14,
+  canSwap,
+  canonicalFlags,
+  haltLift,
+  haltReasonsOf,
+  haltSrc,
+  legFlagsV14,
+  seatLiftAt,
+  v12FlagsOfV13,
+} from './flags.js';
 export type { LiabilitySwapped, RawLog, Swap14 } from './events.js';
 export {
   LIABILITY_SWAPPED_TOPIC,
@@ -292,8 +344,17 @@ export {
   decodeSwap14,
   isSwap14,
 } from './events.js';
-export type { BlockRef, LegMap, ResolvedSwap14, SwapGateRead } from './v14.js';
+export type {
+  BlockRef,
+  HaltRead,
+  ImpactRead,
+  LegMap,
+  ResolvedSwap14,
+  SwapGateRead,
+} from './v14.js';
 export {
+  readHaltReasons,
+  readImpactOf,
   readLegMap,
   readPoolAbi,
   readStorageVersion,

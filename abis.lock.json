@@ -49,6 +49,24 @@
             "MarkStore": "0x1b95f400bd455c13d35be502977f1bb01d11cf1b3a9b66e5146bc4ef1ceb91ec"
           }
         }
+      },
+      "staged": {
+        "pool-v15-s15": {
+          "storage_version": 15,
+          "pins": {
+            "Pool": "0x8e94d989688abbd80a22544f09c208d2821e14d92bd9fb86d149ab72216254b2",
+            "Admin": "0xe064099c29e1b0efa65e16603559f9750e80b48283c4aed416daa50244bcffb7",
+            "Flash": "0xce8814c5ee85f547d349088b8d0f0fe620b04643ebb6f9de1189a8069031c834",
+            "LPToken": "0x2af271e015aeec368ae2a9e61efb3b84bc72c01f9594bc9f940d21b80849960c",
+            "AccessControl": "0x44113180bf658a5b0bd6c6faee183c57a571a9f204651e89e568c574ec7c8449",
+            "PoolFactory": "0x9954ea291ce8bb92024b22d16eb079aabb789bc49b7706ff8d2256470193f31e",
+            "MarkStore": "0x1b95f400bd455c13d35be502977f1bb01d11cf1b3a9b66e5146bc4ef1ceb91ec"
+          },
+          "source": {
+            "dex_evm_commit": "56cda5f3c586882f8ed799e8c22cbc68ecc4ea51",
+            "shared_commit": "00df7bfda0060cbad7bf682caa1907d116ac7391"
+          }
+        }
       }
     }
   }

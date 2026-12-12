@@ -27,9 +27,20 @@ import pool from '../../abis/generations/pool-v14-s14/Pool.json' with { type: 'j
 import poolFactory from '../../abis/generations/pool-v14-s14/PoolFactory.json' with {
   type: 'json',
 };
+import accessControlV15 from '../../abis/generations/pool-v15-s15/AccessControl.json' with {
+  type: 'json',
+};
+import adminV15 from '../../abis/generations/pool-v15-s15/Admin.json' with { type: 'json' };
+import flashV15 from '../../abis/generations/pool-v15-s15/Flash.json' with { type: 'json' };
+import lpTokenV15 from '../../abis/generations/pool-v15-s15/LPToken.json' with { type: 'json' };
+import markStoreV15 from '../../abis/generations/pool-v15-s15/MarkStore.json' with { type: 'json' };
+import poolV15 from '../../abis/generations/pool-v15-s15/Pool.json' with { type: 'json' };
+import poolFactoryV15 from '../../abis/generations/pool-v15-s15/PoolFactory.json' with {
+  type: 'json',
+};
 import { btrFetchRaw, getApiRoot } from '../api.js';
 import type { Abi } from '../eth/abi.js';
-import { ABI_GENERATION } from './generation.js';
+import { ABI_GENERATION, ABI_GENERATION_V15 } from './generation.js';
 import { abiHash } from './hash.js';
 
 type Pins = Record<string, string>;
@@ -38,6 +49,8 @@ type Deployment = {
   pins: Pins;
   /** Earlier generations of the same chain, still readable (history, exits): their own pins. */
   previous?: Record<string, { pins: Pins }>;
+  /** A kernel upgrade not executed yet (bundled, read by `storageVersion()`): its own pins. */
+  staged?: Record<string, { pins: Pins }>;
 };
 const chains: Record<string, Deployment> = lock.chains;
 /** The retired v1 generation, still bundled so chain 143 can read a v1 Pool on the exit path. */
@@ -45,6 +58,15 @@ const V1 = 'pool-v1-s7';
 /** Chain 143 generations served from the bundle, never the wire. The live generation carries every
  *  pinned name (the back may not serve it yet); earlier ones carry what decodes their history. */
 const BUNDLED: Record<string, Record<string, Abi>> = {
+  [ABI_GENERATION_V15]: {
+    Pool: poolV15 as Abi,
+    Admin: adminV15 as Abi,
+    PoolFactory: poolFactoryV15 as Abi,
+    AccessControl: accessControlV15 as Abi,
+    Flash: flashV15 as Abi,
+    LPToken: lpTokenV15 as Abi,
+    MarkStore: markStoreV15 as Abi,
+  },
   [ABI_GENERATION]: {
     Pool: pool as Abi,
     Admin: admin as Abi,
@@ -68,14 +90,14 @@ const BUNDLED: Record<string, Record<string, Abi>> = {
   },
 };
 
-/** The pins of `generation` on `chainId`: the live one, or a recorded earlier one. */
+/** The pins of `generation` on `chainId`: the live one, a recorded earlier one or a staged one. */
 function pinsOf(chainId: number, generation: string): Pins | undefined {
   const d = chains[String(chainId)];
   if (!d) return undefined;
   if (generation === d.generation) return d.pins;
-  return d.previous && Object.hasOwn(d.previous, generation)
-    ? d.previous[generation].pins
-    : undefined;
+  for (const g of [d.previous, d.staged])
+    if (g && Object.hasOwn(g, generation)) return g[generation].pins;
+  return undefined;
 }
 for (const [generation, abis] of Object.entries(BUNDLED)) {
   if (generation === V1) continue; // pinned by the back's generation table, not this lock

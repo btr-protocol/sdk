@@ -40,7 +40,25 @@ import {
   v14ColdRec,
   v14LegBase,
 } from './layout.v14.generated.js';
+import {
+  LAYOUT_TAG_V15,
+  POOL_VERSION_V15,
+  V15_IX_SLOTS,
+  V15_KEY,
+  V15_LANE_LO,
+  V15_LEG_LO,
+  V15_LEG_MAX,
+  V15_POOL,
+  V15_POOL_COLD,
+  V15_P_MAX,
+  V15_RHO,
+  V15_SLOTS,
+  V15_TOKEN_INDEX_LANES,
+  v15HiColdRec,
+  v15HiLegBase,
+} from './layout.v15.generated.js';
 import { STORAGE_V2, isLegacyLayout } from './storageVersion.js';
+import type { BumpState } from './tollBump.js';
 export { CLASS_ROWS_BIT, KNEE_BIT } from './flags.js';
 
 /** EIP-7528 native sentinel + Solidity address(0): both map to PoolStorage.wnative. */
@@ -86,12 +104,16 @@ const LAYOUT_TTL_MS = 10_000;
 /** ERC-1967 implementation slot; a PoolProxy mirrors it at `IMPL_COPY` (slot 127, v14). */
 const IMPL_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbcn;
 
-/** The storage layouts this SDK decodes. `14` is the v14 Design B layout. */
+export { LAYOUT_TAG_V15, POOL_VERSION_V15 } from './layout.v15.generated.js';
+
+/** The storage layouts this SDK decodes. `14` is the v14 Design B layout; v15 (protocol v2.3) keeps
+ *  its record words and is `14` here too, told apart by `storageVersion`/`layoutTag` 15
+ *  ({@link isV15Layout}). */
 export type PoolLayout = 5 | 10 | 14;
 
 /** Detected layout of one pool. `layoutTag`, `closedGates` and `profile` are 0 off v14. v14 is
- *  identified by `storageVersion() == 14` AND the slot-5 `layoutTag == 14`; a version alone is
- *  never enough, and the EIP-1967 impl address is used only as a cross-check. */
+ *  identified by `storageVersion() == 14` AND the slot-5 `layoutTag == 14`, v15 by 15 AND 15; a
+ *  version alone is never enough, and the EIP-1967 impl address is used only as a cross-check. */
 export interface PoolLayoutInfo {
   storageVersion: number;
   layoutTag: number;
@@ -145,19 +167,25 @@ async function detectOnce(provider: Eip1193Provider, pool: Address): Promise<Poo
     return { storageVersion, layoutTag: 0, layout: 5, closedGates: 0, profile: 0 };
   if (storageVersion === STORAGE_V2)
     return { storageVersion, layoutTag: 0, layout: 10, closedGates: 0, profile: 0 };
-  if (storageVersion !== POOL_VERSION_V14) throw new UnsupportedPoolLayout(pool, storageVersion, 0);
-  // v14: the slot-5 layout tag is the second, independent half of detection. Require both. The
-  // POOL word, the impl copy and the ERC-1967 slot are read at ONE block.
-  const [poolWord, implCopy, implWord] = await readSlots(provider, pool, [
+  const v15 = storageVersion === POOL_VERSION_V15;
+  if (storageVersion !== POOL_VERSION_V14 && !v15)
+    throw new UnsupportedPoolLayout(pool, storageVersion, 0);
+  // v14/v15: the slot-5 layout tag is the second, independent half of detection. Require both
+  // (14/14 or 15/15: `MigrateV15Lib` writes tag 15 last). The POOL word, POOL_COLD (v15: profile
+  // and curve version), the impl copy and the ERC-1967 slot are read at ONE block.
+  const [poolWord, implCopy, implWord, coldWord] = await readSlots(provider, pool, [
     V14_SLOTS.POOL_HOT,
     V14_SLOTS.IMPL_COPY,
     IMPL_SLOT,
+    V15_SLOTS.POOL_COLD,
   ]);
   const w = poolWord!;
-  const layoutTag = Number(bitsOf(w, ...V14_POOL.LAYOUT_TAG));
-  if (layoutTag !== LAYOUT_TAG_V14)
+  const box = (b: readonly [number, number]) => b;
+  const layoutTag = Number(bitsOf(w, ...box(v15 ? V15_POOL.LAYOUT_TAG : V14_POOL.LAYOUT_TAG)));
+  if (layoutTag !== (v15 ? LAYOUT_TAG_V15 : LAYOUT_TAG_V14))
     throw new UnsupportedPoolLayout(pool, storageVersion, layoutTag);
-  const profile = Number(bitsOf(w, ...V14_POOL.PROFILE));
+  const pc = v15 ? coldWord! : w;
+  const profile = Number(bitsOf(pc, ...box(v15 ? V15_POOL_COLD.PROFILE : V14_POOL.PROFILE)));
   if (profile !== PROFILE_MONAD && profile !== PROFILE_STANDARD)
     throw new UnsupportedPoolLayout(
       pool,
@@ -167,7 +195,7 @@ async function detectOnce(provider: Eip1193Provider, pool: Address): Promise<Poo
     );
   // A nonzero curve-data contract version means the curves are not storage blobs; this SDK has no
   // reader for that form, so reading any leg would be a guess. Fail closed.
-  const curveVer = Number(bitsOf(w, ...V14_POOL.CURVE_VER));
+  const curveVer = Number(bitsOf(pc, ...box(v15 ? V15_POOL_COLD.CURVE_VER : V14_POOL.CURVE_VER)));
   if (curveVer !== 0)
     throw new UnsupportedPoolLayout(
       pool,
@@ -261,6 +289,38 @@ async function readPoolLayoutCached(
   const info = detectWithRetry(provider, pool);
   rememberLayout(provider, pool, info, now);
   return info;
+}
+
+/** A v15 pool (protocol v2.3): impact floor + follow-on toll in C3, the push bump, legs and lanes
+ *  64..127, ρ-encoded liquidity index. */
+export const isV15Layout = (info: PoolLayoutInfo): boolean =>
+  info.layout === 14 &&
+  info.storageVersion === POOL_VERSION_V15 &&
+  info.layoutTag === LAYOUT_TAG_V15;
+
+/** The v15 toll-bump state (`TollBumpLib` inputs) at one block, or null on a pre-v15 pool (no
+ *  bump: the v14 toll is the whole toll). Version read fresh from chain (`readPoolLayout`). */
+export async function readBumpState(
+  provider: Eip1193Provider,
+  pool: Address,
+): Promise<BumpState | null> {
+  if (!isV15Layout(await readPoolLayout(provider, pool))) return null;
+  const [at, lanes, entries, laneCls, lanesHi, laneClsHi] = await readSlots(provider, pool, [
+    V15_SLOTS.BUMP_AT,
+    V15_SLOTS.BUMP_LANES,
+    V15_SLOTS.CLS_E,
+    V14_SLOTS.LANE_CLS,
+    V15_SLOTS.BUMP_LANES_HI,
+    V15_SLOTS.LANE_CLS_HI,
+  ]);
+  return {
+    at: at!,
+    lanes: lanes!,
+    entries: entries!,
+    laneCls: laneCls!,
+    lanesHi: lanesHi!,
+    laneClsHi: laneClsHi!,
+  };
 }
 
 /** `Pool.storageVersion()` alone (layout detection still requires the v14 tag). */
@@ -593,13 +653,15 @@ async function v14LegId(
   provider: Eip1193Provider,
   pool: Address,
   token: Address,
-  profile: number,
+  info: PoolLayoutInfo,
 ): Promise<number | null> {
-  if (profile === PROFILE_STANDARD) {
+  const v15 = isV15Layout(info);
+  if (info.profile === PROFILE_STANDARD) {
     const key = bigWord(await getStorageAt(provider, pool, mappingBase(token, V14_KEY_ROOT)));
     if (((key >> 16n) & 0x1fn) === 0n) return null; // decimals 0 = unlisted / delisted
-    return Number((key >> 21n) & 0x3fn);
+    return legIdOfKey(key, v15);
   }
+  if (v15) return v15LegId(provider, pool, token);
   const ix = await readWords(provider, pool, V14_SLOTS.TOKEN_INDEX, 4);
   const want = token.toLowerCase();
   let j = Number(BigInt(token) & 127n);
@@ -609,12 +671,61 @@ async function v14LegId(
     const id = e - 1;
     const base = v14LegBase(id);
     if (base === null) return null;
-    const [tok] = await Promise.all([getStorageAt(provider, pool, base + 3n)]);
+    const tok = await getStorageAt(provider, pool, base + 3n);
     if (addressAt(tok, 0).toLowerCase() === want) return id;
     j = (j + 1) & 127;
   }
   return null;
 }
+
+/** KEY leg id: u6 @21, plus the v15 hi bit @254 (ids 64..127). */
+const legIdOfKey = (key: bigint, v15: boolean): number =>
+  Number((key >> 21n) & 0x3fn) | (v15 ? Number((key >> BigInt(V15_KEY.LEG_ID_HI)) & 1n) << 6 : 0);
+
+/** v15 Monad `LayoutV14Lib.legOf`: the 256-lane TOKEN_INDEX (words at `V15_IX_SLOTS`), probed
+ *  from `token & 255` for at most `P_MAX` entries, each candidate verified against its TOKEN word. */
+async function v15LegId(
+  provider: Eip1193Provider,
+  pool: Address,
+  token: Address,
+): Promise<number | null> {
+  const ix = await readSlots(provider, pool, V15_IX_SLOTS);
+  const want = token.toLowerCase();
+  let j = Number(BigInt(token) & 255n);
+  for (let n = 0; n < V15_P_MAX; n++) {
+    const e = v14IndexEntry(ix, j);
+    if (e === 0) return null;
+    const base = legBaseOf(e - 1, true);
+    if (base === null) return null;
+    const tok = await getStorageAt(provider, pool, base + 3n);
+    if (addressAt(tok, 0).toLowerCase() === want) return e - 1;
+    j = (j + 1) % V15_TOKEN_INDEX_LANES;
+  }
+  return null;
+}
+
+/** `LayoutV14Lib.legBase(id)`: v14 ids 0..63; v15 adds 64..127 on the hi page. */
+function legBaseOf(id: number, v15: boolean): bigint | null {
+  if (v15 && id >= V15_LEG_LO && id < V15_LEG_MAX) return v15HiLegBase(id);
+  return v14LegBase(id);
+}
+/** `LayoutV14Lib.coldRec(id)`, same ranges. */
+function coldRecOf(id: number, v15: boolean): bigint | null {
+  if (v15 && id >= V15_LEG_LO && id < V15_LEG_MAX) return v15HiColdRec(id);
+  return v14ColdRec(id);
+}
+
+/** v15 `LayoutV14Lib.idxOf`: the liquidity index (WAD, floored) from the DYN ρ word at L `l`. */
+export function idxOfRho(dyn: bigint, l: bigint): bigint {
+  if ((dyn & V15_RHO.L0) !== 0n) return dyn & (V15_RHO.L0 - 1n);
+  const q = l * (dyn & ((1n << 63n) - 1n));
+  const e = (dyn >> 63n) & 0xffn;
+  return e >= 128n ? q << (e - 128n) : q >> (128n - e);
+}
+
+/** A KEY word's oracle lane: oracleBits & 63, plus the v15 hi bit @253 (lanes 64..127). */
+const laneOfKey = (key: bigint, v15: boolean): number =>
+  Number((key >> 27n) & 63n) | (v15 ? Number((key >> BigInt(V15_KEY.LANE_HI)) & 1n) << 6 : 0);
 
 /** One v14 leg's raw words: BOOK, DYN, KEY, TOKEN, cold C0/C1/C3. Never leaves this module. */
 interface V14Words {
@@ -635,10 +746,11 @@ async function v14LegWords(
   token: Address,
   info: PoolLayoutInfo,
 ): Promise<V14Words | null> {
-  const id = await v14LegId(provider, pool, token, info.profile);
+  const id = await v14LegId(provider, pool, token, info);
   if (id === null) return null;
-  const base = v14LegBase(id)!;
-  const cold = v14ColdRec(id)!;
+  const v15 = isV15Layout(info);
+  const base = legBaseOf(id, v15)!;
+  const cold = coldRecOf(id, v15)!;
   const keySlot = info.profile === PROFILE_STANDARD ? mappingBase(token, V14_KEY_ROOT) : base + 2n;
   const [book, dyn, key, tok, c0, c1, c3] = await readSlots(provider, pool, [
     base,
@@ -684,6 +796,11 @@ export interface LegV14 {
   oracleBits: number;
   covBits: number;
   kneeBits: number;
+  /** Cold word C3: on v15 the impact floor state and params (`impactStep` input); on a v14 pool
+   *  bits 88.. are cleared (A = 0: the floor and the swap bump are no-ops). */
+  impactC3: bigint;
+  /** Oracle lane (v15: 0..127, the KEY hi bit included; v14: oracleBits & 63). */
+  lane: number;
 }
 
 function decodeV14Leg(w: V14Words, token: Address, info: PoolLayoutInfo): LegV14 {
@@ -698,7 +815,8 @@ function decodeV14Leg(w: V14Words, token: Address, info: PoolLayoutInfo): LegV14
     liabilities: w.book >> 128n,
     anchor: addressOf(w.c0),
     minLiquidity: minLiqOf(Number((w.dyn >> 128n) & 0xffffffn)),
-    liquidityIndexWad: w.dyn & U72,
+    // v15 stores ρ, not idx: idx = ⌊L·ρ⌋ at the BOOK's L (`LayoutV14Lib.index`)
+    liquidityIndexWad: isV15Layout(info) ? idxOfRho(w.dyn & U72, w.book >> 128n) : w.dyn & U72,
     minDispersionPbps: Number((w.key >> 67n) & 0xfffffn),
     curveId: Number((w.c0 >> 160n) & 0xffffn),
     minFeePbps: Number((w.key >> 35n) & 0xffffn),
@@ -712,6 +830,9 @@ function decodeV14Leg(w: V14Words, token: Address, info: PoolLayoutInfo): LegV14
     oracleBits: Number((w.key >> 27n) & 0xffn),
     covBits: Number((w.key >> 87n) & 0xffffffffn),
     kneeBits: Number((w.key >> 119n) & 0xffffn),
+    // a v14 pool has no impact floor: never read C3 bits it does not own as params
+    impactC3: isV15Layout(info) ? w.c3 : w.c3 & ((1n << 88n) - 1n),
+    lane: laneOfKey(w.key, isV15Layout(info)),
   };
 }
 
@@ -747,9 +868,9 @@ export async function assetSlot(
 ): Promise<bigint> {
   const info = await readPoolLayoutCached(provider, pool);
   if (info.layout === 14) {
-    const id = await v14LegId(provider, pool, key, info.profile);
+    const id = await v14LegId(provider, pool, key, info);
     if (id === null) throw new Error(`v14: token ${key} is not a listed leg of ${pool}`);
-    return v14LegBase(id)!;
+    return legBaseOf(id, isV15Layout(info))!;
   }
   if (info.layout === 10) {
     const ix = await readWords(provider, pool, POOL_STORAGE_V10.legIndex, 32);
@@ -917,7 +1038,11 @@ export async function readOracleConfig(
     const w = await v14LegWords(provider, pool, key, info);
     if (!w) throw new Error(`readOracleConfig: token ${token} is not a listed leg of ${pool}`);
     const b = Number((w.key >> 27n) & 0xffn);
-    return { lane: b & 63, mode: b & 64 ? 1 : 0, quoteUnit: b & 128 ? 1 : 0 };
+    return {
+      lane: laneOfKey(w.key, isV15Layout(info)),
+      mode: b & 64 ? 1 : 0,
+      quoteUnit: b & 128 ? 1 : 0,
+    };
   }
   const leg = decodeLegOracle(
     await getStorageAt(provider, pool, (await assetSlot(provider, pool, key)) + 2n),
@@ -1314,7 +1439,10 @@ export async function readMarks(
     const w = await v14LegWords(provider, pool, key, info);
     if (!w) throw new Error(`readMarks: token ${token} is not a listed leg of ${pool}`);
     const b = Number((w.key >> 27n) & 0xffn);
-    const lane = b & 63;
+    const lane = laneOfKey(w.key, isV15Layout(info));
+    // v15 lanes 64..127: MARKS_HI and LANE_CLS_HI, indexed by lane − 64 (same word shape)
+    const hi = lane >= V15_LANE_LO;
+    const l = hi ? lane - V15_LANE_LO : lane;
     const rawFlags = Number(w.key & 0xffffn);
     const leg = {
       internal: (b & 64) !== 0,
@@ -1322,8 +1450,8 @@ export async function readMarks(
       refBandBps: ((rawFlags >> 9) & 0xf) * DEPEG_STEP_BPS,
     };
     const [marksWord, laneCls, clsA, clsB] = await readSlots(provider, pool, [
-      V14_SLOTS.MARKS + BigInt(lane >> 2),
-      V14_SLOTS.LANE_CLS,
+      (hi ? V15_SLOTS.MARKS_HI : V14_SLOTS.MARKS) + BigInt(l >> 2),
+      hi ? V15_SLOTS.LANE_CLS_HI : V14_SLOTS.LANE_CLS,
       V14_SLOTS.CLS_A,
       V14_SLOTS.CLS_B,
     ]);
@@ -1332,17 +1460,9 @@ export async function readMarks(
       clsA: clsA!,
       clsB: clsB!,
     };
-    const fine = ((cls.laneCls >> BigInt(192 + lane)) & 1n) !== 0n;
+    const fine = ((cls.laneCls >> BigInt(192 + l)) & 1n) !== 0n;
     return decodeStoreWord(
-      p8StoreWord(
-        `0x${marksWord!.toString(16).padStart(64, '0')}`,
-        null,
-        lane,
-        cls,
-        nowSecs,
-        3,
-        fine,
-      ),
+      p8StoreWord(`0x${marksWord!.toString(16).padStart(64, '0')}`, null, l, cls, nowSecs, 3, fine),
       leg,
       3,
     );

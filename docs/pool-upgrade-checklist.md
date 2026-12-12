@@ -5,6 +5,11 @@ same window. Both are this package: `bin/btr-mcp.js` is part of `@btr-protocol/s
 pins the same version. Consumers (front, ui, multisig-proposer, examples) must move to the new release
 after it is live on npm and JSR.
 
+0. Staged generation (before the upgrade executes). The new kernel's ABIs ship as a staged
+   generation beside the live one, so the SDK reads either version by `storageVersion()`:
+   `BTR_DEX_EVM=<built dex-evm at the frozen sha> BTR_ABI_GEN=pool-v<N>-s<N> BTR_ABI_UPDATE=1 bun
+   scripts/fetch-abis.ts` writes `abis/generations/pool-v<N>-s<N>/` and `chains.143.staged`; review
+   the lock diff. After execute, the staged generation becomes `ABI_GENERATION` (step 1).
 1. Layout and ABI mirrors. Re-pin `src/pool/layout.<v>.generated.ts` to the dex-evm commit that
    deployed the implementation (`LayoutVNLib.sol`). Re-generate `src/abis/solidity.generated.ts` from
    the same tree and check that every `OpType` ordinal matches `IPool.sol` (the live enum can have

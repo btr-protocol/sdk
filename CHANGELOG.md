@@ -6,6 +6,36 @@ Major under the 1.0.0 rules: type fields are removed and `buildSwapCalls` return
 for native MON. The deprecated v12-numbered exports and `FLAGS_V13` are still exported; their
 removal moves to a later major.
 
+Kernel v15 (protocol v2.3, `storageVersion() == 15`) support beside the live v14. The pool version
+is read from chain on every read; nothing is switched by hand at the upgrade.
+
+### Added (kernel v15, protocol v2.3)
+
+- Staged ABI generation `pool-v15-s15` (`ABI_GENERATION_V15`): Pool, Admin and Flash from the v15
+  kernel, the other chain-143 contracts carried from `pool-v14-s14`, pinned under
+  `abis.lock.json` chains.143.staged. `abiGenerationOf(15)` and `readPoolAbi` pick it from the
+  pool's own `storageVersion()`. Regenerated from a built kernel with
+  `BTR_DEX_EVM=<built dex-evm> BTR_ABI_GEN=pool-v15-s15 BTR_ABI_UPDATE=1 bun scripts/fetch-abis.ts`.
+- v15 storage layout (`layout.v15.generated.ts`): detection needs `storageVersion` 15 AND the u8
+  layout tag 15, profile and curve version from POOL_COLD (slot 13); legs 64..127 and lanes 64..127
+  on the hashed hi pages; the 256-lane TOKEN_INDEX; the ρ-encoded liquidity index (`idxOfRho`).
+  `LegV14.lane` (0..127). A version and tag that disagree fail closed.
+- v15 impact floor + follow-on toll as an exact mirror of `ImpactFloorLib.stepTx` (D-077, D-079
+  paid arm): params u104 (UD at 96), AL at C3 bit 248 (bit 160 of `impactOf`), the per-block arm
+  size U (`impactOf` bit 168, `decodeImpactOf`), block-numbered arm window (`impactArmAge`),
+  `impactPaidArm`, `swapBumpAdj(mark, c3, now, block, s)` with s = live dispersion + KEY minFee.
+  Asserted on all 48 rows of dex-evm `test/v15/ImpactFloorVectors.sol` (vendored verbatim).
+- `readImpactOf` (the `impactOf` view at one pinned block), `readHaltReasons` (Admin
+  `haltReasons` + `listingDelay`), `HALT_REASON`, `haltSrc`, `haltLift` (D-073 lift model: feed
+  reasons on LIVE proof, MANUAL/EXPLOIT owner at once and the seat after notice), `seatLiftAt`.
+- Push bump (`TollBumpLib`) on lanes 64..127: `BumpState.lanesHi` / `laneClsHi`, `BumpLeg.lane`.
+- CLI/MCP `impact <pool-tag> <SYMBOL>`: params, D, arm age in blocks, block arm size, toll scale,
+  the follow-on toll the next public swap pays and the push bumps.
+
+### Changed (kernel v15)
+
+- The v14 chain readers (`readLegMap`, `readSwapGates`) accept storageVersion 15 (same views).
+
 ### Changed
 
 - `ABI_GENERATION` is `pool-v14-s14` (was `pool-v14-s14` in 1.0.0), the id the back serves for the

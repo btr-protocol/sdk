@@ -96,6 +96,49 @@ export function canonicalFlags(
  *  entry on to its ColdRef twin, which runs the same leg and swap gates: a reroute, not a refusal. */
 export const POOL_HALT_V14 = { FLASH_KILL: 1, COOP_KILL: 2, REDIRECT: 4 } as const;
 
+/** Leg halt reasons (`IAdmin.HALT_*`, one bit each, `Admin.haltReasons`): the leg is halted while
+ *  any is set. Same bits on v14 and v15; v15 (D-073, D-076) changes who lifts them, `haltLift`. */
+export const HALT_REASON = {
+  MANUAL: 1 << 0,
+  SEAT: 1 << 1,
+  DEVIATION: 1 << 2,
+  DARK: 1 << 3,
+  COVERAGE: 1 << 4,
+  DEPEG: 1 << 5,
+  EXPLOIT: 1 << 6,
+} as const;
+export type HaltReason = keyof typeof HALT_REASON;
+/** `IAdmin.HALT_REASON_FLAG`: the `src` header of a reasons mask in `haltAsset` / `unhaltAsset`. */
+export const HALT_REASON_FLAG = 1 << 15;
+
+/** The `src` of `Admin.haltAsset` / `unhaltAsset` for a reasons mask (any other src reverts, but
+ *  the two kill bits `COOP_ENABLED` / `FLASH_ENABLED`). */
+export const haltSrc = (mask: number): number => HALT_REASON_FLAG | (mask & 0x7f);
+
+/** The reasons set in a `haltReasons` mask, in bit order. */
+export function haltReasonsOf(mask: number): HaltReason[] {
+  return (Object.keys(HALT_REASON) as HaltReason[]).filter((k) => (mask & HALT_REASON[k]) !== 0);
+}
+
+/** How a reason lifts on v15 (D-073 / D-076; `IAdmin` table):
+ *  - `live-proof`: DEVIATION / DARK, feed reasons: no timelock, lifted once the lane proves LIVE
+ *    (an observation after the last oracle raise), by the guardian or the seat with that proof,
+ *    or the owner;
+ *  - `owner-or-seat`: SEAT, COVERAGE, DEPEG;
+ *  - `owner-now-seat-after-notice`: MANUAL / EXPLOIT, unexpected issues: the owner at once; a seat
+ *    only once the LISTING delay has passed since `lastRaiseAt` (its own raises included); never a
+ *    steward. */
+export type HaltLift = 'live-proof' | 'owner-or-seat' | 'owner-now-seat-after-notice';
+export function haltLift(r: HaltReason): HaltLift {
+  if (r === 'DEVIATION' || r === 'DARK') return 'live-proof';
+  if (r === 'MANUAL' || r === 'EXPLOIT') return 'owner-now-seat-after-notice';
+  return 'owner-or-seat';
+}
+
+/** The second a seat may lift MANUAL / EXPLOIT (D-076): `lastRaiseAt + listingDelay`. */
+export const seatLiftAt = (lastRaiseAt: number, listingDelay: number): number =>
+  lastRaiseAt + listingDelay;
+
 /** The pool-wide state a v14 swap check reads beside the two leg words. */
 export interface PoolSwapState {
   /** `poolHalt()`: {@link POOL_HALT_V14} bits. */
