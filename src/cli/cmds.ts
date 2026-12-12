@@ -776,6 +776,68 @@ export async function lpPreview(a: Args): Promise<Res> {
   return { data: view, text: Object.entries(view).map(([k, v]) => `${k.padEnd(8)}${v}`) };
 }
 
+/** `btr impact <pool-tag> <SYMBOL>`: a leg's v15 impact floor, follow-on toll and push bump as the
+ *  pool prices them at the latest block (chain read; version from chain, `v15: false` on a pre-v15
+ *  pool). The toll a public swap pays next is the one `getSwapQuote` folds in. */
+export async function impact(a: Args): Promise<Res> {
+  const [tag, sym] = a.pos;
+  if (!tag || !sym) throw new Error('usage: btr impact <pool-tag> <SYMBOL>');
+  const t = await resolve(a, sym, tag);
+  const prov = rpcProvider(a.chain, a.o);
+  const pool = t.pool.address as `0x${string}`;
+  const token = t.address as `0x${string}`;
+  const [S, I, B, V] = await Promise.all([
+    import('../pool/storage.js'),
+    import('../pool/impactFloor.js'),
+    import('../pool/tollBump.js'),
+    import('../pool/v14.js'),
+  ]);
+  const info = await S.readPoolLayout(prov, pool);
+  const head = { pool: t.pool.tag, token: sym.toUpperCase(), storageVersion: info.storageVersion };
+  if (!S.isV15Layout(info)) {
+    const view = { ...head, v15: false };
+    return { data: view, text: Object.entries(view).map(([k, v]) => `${k.padEnd(12)}${v}`) };
+  }
+  const rec = await V.readImpactOf(prov, pool, token);
+  const [leg, marks, bump] = await Promise.all([
+    S.readLegV14(prov, pool, token),
+    S.readMarks(prov, pool, token, Number(rec.timestamp)),
+    S.readBumpState(prov, pool),
+  ]);
+  const now = rec.timestamp;
+  const bn = rec.block;
+  const c3 = rec.c3;
+  const p = I.impactParams(c3);
+  const { m, neg } = I.impactDecayed(c3, now);
+  const sigma = BigInt(marks.primary.sigmaPbps);
+  // toll scale: the edge's live dispersion + the leg's KEY minFee (pbps)
+  const s =
+    I.impactDisp(sigma, BigInt(leg.vegaBps), BigInt(leg.minDispersionPbps)) +
+    BigInt(leg.minFeePbps);
+  const { dt, sw } = I.impactArmAge(c3, I.impactParamsWord(c3), now, bn);
+  // D-068: rate in 1e-7 of gross (kBp σ tenths × the lane σ), shown in bps
+  const bl = { oracleBits: leg.oracleBits, lane: leg.lane, sigmaPbps: sigma };
+  const push = (out: boolean) =>
+    bump ? (Number(B.legBump(bump, bl, out, now)) / 1000).toString() : '0';
+  const view = {
+    ...head,
+    v15: true,
+    armed: p.a !== 0,
+    params: `A ${p.a} LAM ${p.lam} CAP ${p.cap} H ${p.h} DZ ${p.dz} KB ${p.kb} SW ${p.sw} UA ${p.ua} UD ${p.ud}`,
+    dPpm: (neg ? -m : m).toString(),
+    tD: ((c3 >> I.C3_IMP_TD) & 0xffffffffn).toString(),
+    now: now.toString(),
+    block: bn.toString(),
+    armBlocksAgo: dt < sw ? dt.toString() : 'none',
+    blockArmSumPpm: rec.armSum.toString(),
+    tollScalePbps: s.toString(),
+    followOnTollPbps: String(I.swapBumpAdj(I.IMPACT_Q, c3, now, bn, s)),
+    pushBumpBpsOut: push(true),
+    pushBumpBpsIn: push(false),
+  };
+  return { data: view, text: Object.entries(view).map(([k, v]) => `${k.padEnd(16)}${v}`) };
+}
+
 /** `btr depth <IN> <OUT> --amounts 1,10,100`: chain-mode quote at each size (one `/v1/chain/quote`). */
 export async function depth(a: Args): Promise<Res> {
   const [si, so] = a.pos;

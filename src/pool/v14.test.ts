@@ -27,8 +27,25 @@ import {
   decodeSwap14,
   isSwap14,
 } from './events.js';
-import { POOL_HALT_V14, canSwap, legFlagsV14 } from './flags.js';
-import { readLegMap, readPoolAbi, readSwapGates, resolveSwap14 } from './v14.js';
+import {
+  HALT_REASON,
+  POOL_HALT_V14,
+  canSwap,
+  haltLift,
+  haltReasonsOf,
+  haltSrc,
+  legFlagsV14,
+  seatLiftAt,
+} from './flags.js';
+import { C3_IMP_AL, C3_IMP_D } from './impactFloor.js';
+import {
+  readHaltReasons,
+  readImpactOf,
+  readLegMap,
+  readPoolAbi,
+  readSwapGates,
+  resolveSwap14,
+} from './v14.js';
 
 const log = fixture.log as { topics: Hex[]; data: Hex };
 const event = (name: string) =>
@@ -180,7 +197,8 @@ describe('version -> ABI generation', () => {
     expect(ABI_GENERATION).toBe('pool-v14-s14');
     expect(abiGenerationOf(12)).toBe('pool-v2-s12e');
     expect(abiGenerationOf(7)).toBe('pool-v1-s7');
-    for (const v of [0, 10, 13, 15]) expect(() => abiGenerationOf(v)).toThrow('no ABI generation');
+    expect(abiGenerationOf(15)).toBe('pool-v15-s15');
+    for (const v of [0, 10, 13, 16]) expect(() => abiGenerationOf(v)).toThrow('no ABI generation');
   });
 });
 
@@ -286,5 +304,79 @@ describe('readers', () => {
     await expect(readPoolAbi(pool({ storageVersion: () => [13n] }), POOL)).rejects.toThrow(
       'no ABI generation',
     );
+  });
+});
+
+// ── v15: impactOf, halt reasons ─────────────────────────────────────────────
+
+const sel4 = (sig: string): string => `0x${getSelector(sig).replace(/^0x/, '')}`;
+
+describe('readImpactOf (v15 impactOf: C3 >> 88 | U << 168)', () => {
+  const c3 = (1000n << 144n) | (5000n << C3_IMP_D) | (9n << C3_IMP_AL);
+  const answer = (sv: number): Eip1193Provider => ({
+    request: async ({ method, params }) => {
+      if (method === 'eth_getBlockByNumber') return { number: '0x7b', timestamp: '0x64' };
+      const [{ data }, at] = params as [{ data: Hex }, string];
+      expect(at).toBe('0x7b'); // every call pinned to the header's block
+      if (data.startsWith(sel4('storageVersion()')))
+        return encodeAbiParameters([{ type: 'uint256' }], [BigInt(sv)]);
+      if (data.startsWith(sel4('impactOf(address)')))
+        return encodeAbiParameters(
+          [{ type: 'uint256' }, { type: 'bool' }],
+          [(c3 >> C3_IMP_D) | (777n << 168n), true],
+        );
+      throw new Error(`unexpected call ${data.slice(0, 10)}`);
+    },
+  });
+  test('decodes C3 (AL at bit 160 of the view), the block size and the block', async () => {
+    expect(await readImpactOf(answer(15), POOL, `0x${'11'.repeat(20)}`)).toEqual({
+      c3,
+      armSum: 777n,
+      armed: true,
+      block: 123n,
+      timestamp: 100n,
+    });
+  });
+  test('refuses a pool that is not storageVersion 15', async () => {
+    await expect(readImpactOf(answer(14), POOL, `0x${'11'.repeat(20)}`)).rejects.toThrow('not 15');
+  });
+});
+
+describe('halt reasons (D-073 / D-076)', () => {
+  test('bits, src header, lift classes, seat notice', () => {
+    expect(haltReasonsOf(HALT_REASON.MANUAL | HALT_REASON.DARK)).toEqual(['MANUAL', 'DARK']);
+    expect(haltSrc(HALT_REASON.EXPLOIT)).toBe(0x8040);
+    expect(haltLift('DEVIATION')).toBe('live-proof');
+    expect(haltLift('DARK')).toBe('live-proof');
+    expect(haltLift('MANUAL')).toBe('owner-now-seat-after-notice');
+    expect(haltLift('EXPLOIT')).toBe('owner-now-seat-after-notice');
+    for (const r of ['SEAT', 'COVERAGE', 'DEPEG'] as const)
+      expect(haltLift(r)).toBe('owner-or-seat');
+    expect(seatLiftAt(1_000, 86_400)).toBe(87_400);
+  });
+  test('readHaltReasons reads haltReasons + listingDelay off the Admin', async () => {
+    const admin = `0x${'ad'.repeat(20)}` as Address;
+    const p: Eip1193Provider = {
+      request: async ({ params }) => {
+        const [{ to, data }] = params as [{ to: string; data: Hex }];
+        expect(to).toBe(admin);
+        if (data.startsWith(sel4('haltReasons(address,address)')))
+          return encodeAbiParameters(
+            [{ type: 'uint8' }, { type: 'uint48' }, { type: 'uint48' }, { type: 'uint48' }],
+            [BigInt(HALT_REASON.MANUAL | HALT_REASON.DEVIATION), 10n, 20n, 30n],
+          );
+        if (data.startsWith(sel4('listingDelay(address)')))
+          return encodeAbiParameters([{ type: 'uint48' }], [86_400n]);
+        throw new Error('unexpected');
+      },
+    };
+    expect(await readHaltReasons(p, admin, POOL, `0x${'11'.repeat(20)}`)).toEqual({
+      mask: 5,
+      reasons: ['MANUAL', 'DEVIATION'],
+      firstHaltAt: 10,
+      lastRaiseAt: 20,
+      lastOracleRaiseAt: 30,
+      listingDelay: 86_400,
+    });
   });
 });

@@ -1,16 +1,19 @@
 /**
- * Live v14 reads (`Pool.storageVersion() == 14`): which ABI a pool speaks, its leg ids, and the
- * gates a swap passes. Every reader checks `storageVersion()` at the block it reads, so a pool is
- * never decoded through another generation's surface.
+ * Live v14 / v15 reads (`Pool.storageVersion()` 14 or 15): which ABI a pool speaks, its leg ids,
+ * the gates a swap passes and, on v15, a leg's impact record. Every reader checks
+ * `storageVersion()` at the block it reads, so a pool is never decoded through another
+ * generation's surface. The v14 views read here (`legEpoch`, `getLegs`, `legIdOf`, `getRiskFlags`,
+ * `poolHalt`, `swapGated`, `inSwapGate`, `hotGate`) keep their signature and outputs on v15.
  */
 
+import { ADMIN_ABI } from '../abis/Admin.js';
 import { POOL_ABI } from '../abis/Pool.js';
-import { abiGenerationOf } from '../abis/generation.js';
+import { ABI_GENERATION_V15, abiGenerationOf } from '../abis/generation.js';
 import { type Abi, decodeFn, encodeFn } from '../eth/abi.js';
 import { checksumAddress } from '../eth/index.js';
 import type { Address, Eip1193Provider, Hex } from '../eth/types.js';
 import type { Swap14 } from './events.js';
-import { type PoolSwapState, canSwap } from './flags.js';
+import { type HaltReason, type PoolSwapState, canSwap, haltReasonsOf } from './flags.js';
 
 /** Block for a read: a number or a tag. */
 export type BlockRef = bigint | number | 'latest' | 'safe' | 'finalized';
@@ -42,11 +45,12 @@ export async function readStorageVersion(
 
 async function requireV14(provider: Eip1193Provider, pool: Address, at: string, who: string) {
   const v = Number(await view<bigint>(provider, pool, at, 'storageVersion'));
-  if (v !== 14) throw new Error(`${who}: ${pool} is storageVersion ${v}, not 14`);
+  if (v !== 14 && v !== 15) throw new Error(`${who}: ${pool} is storageVersion ${v}, not 14 or 15`);
 }
 
 /** The Pool ABI a pool speaks, picked by its own `storageVersion()` (bundled for chain 143: 5..9
- *  v1, 12 the pre-v14 v2 pool, 14 the live pool). Throws on a version with no generation. */
+ *  v1, 12 the pre-v14 v2 pool, 14 the live pool, 15 the staged v15). Throws on a version with no
+ *  generation. */
 export async function readPoolAbi(
   provider: Eip1193Provider,
   pool: Address,
@@ -139,7 +143,8 @@ export interface SwapGateRead extends PoolSwapState {
 }
 
 /** Read the gates `canSwap(tokenIn, tokenOut)` decides on: both raw leg words, `poolHalt()`,
- *  `swapGated()` and, given a `caller`, `inSwapGate(caller)` + `hotGate()`. Requires storageVersion 14. */
+ *  `swapGated()` and, given a `caller`, `inSwapGate(caller)` + `hotGate()`. Requires storageVersion
+ *  14 or 15. */
 export async function readSwapGates(
   provider: Eip1193Provider,
   pool: Address,
@@ -168,5 +173,100 @@ export async function readSwapGates(
     flagsOut,
     member,
     canSwap: canSwap(flagsIn, flagsOut, state, member),
+  };
+}
+
+// ─────────────────────────────────────────────────────────────
+// v15: impact record
+// ─────────────────────────────────────────────────────────────
+
+/** `Pool.impactOf(token)` at one block (v15): the leg's C3 (impact floor + follow-on toll, `c3`
+ *  for `impactStep`), its size this block (`armSum`: the `acc` of a fill priced in `block`, 0 in
+ *  any later one), the KEY armed hint, and the block it was read at. */
+export interface ImpactRead {
+  c3: bigint;
+  armSum: bigint;
+  armed: boolean;
+  block: bigint;
+  timestamp: bigint;
+}
+
+/** Read `impactOf(token)` and the block header at one block. Requires storageVersion 15 there
+ *  (a v14 pool has no impact record: the law is a no-op, use `c3 = 0`). */
+export async function readImpactOf(
+  provider: Eip1193Provider,
+  pool: Address,
+  token: Address,
+  block: BlockRef = 'latest',
+): Promise<ImpactRead> {
+  // pin a moving tag to one block: the header and the view must agree on U's block
+  const head = (await provider.request({
+    method: 'eth_getBlockByNumber',
+    params: [tagOf(block), false],
+  })) as { number: Hex; timestamp: Hex };
+  const at = head.number;
+  const v = Number(await view<bigint>(provider, pool, at, 'storageVersion'));
+  if (v !== 15) throw new Error(`readImpactOf: ${pool} is storageVersion ${v}, not 15`);
+  const { fetchAbi } = await import('../abis/fetch.js');
+  const abi = await fetchAbi('Pool', 143, ABI_GENERATION_V15);
+  const data = encodeFn({ abi, functionName: 'impactOf', args: [token] });
+  const out = (await provider.request({
+    method: 'eth_call',
+    params: [{ to: pool, data }, at],
+  })) as Hex;
+  const [w, armed] = decodeFn<[bigint, boolean]>({ abi, functionName: 'impactOf', data: out });
+  const { decodeImpactOf } = await import('./impactFloor.js');
+  return {
+    ...decodeImpactOf(w),
+    armed,
+    block: BigInt(head.number),
+    timestamp: BigInt(head.timestamp),
+  };
+}
+
+// ─────────────────────────────────────────────────────────────
+// Halt reasons (Admin)
+// ─────────────────────────────────────────────────────────────
+
+/** `Admin.haltReasons(pool, leg)` decoded, plus `listingDelay(pool)` (the seat's notice, D-076). */
+export interface HaltRead {
+  mask: number;
+  reasons: HaltReason[];
+  firstHaltAt: number;
+  /** Last MANUAL / COVERAGE / DEPEG / EXPLOIT raise: a seat lifts MANUAL / EXPLOIT only at
+   *  `seatLiftAt(lastRaiseAt, listingDelay)`. */
+  lastRaiseAt: number;
+  /** Last DEVIATION / DARK raise: the LIVE proof needs an observation after it. */
+  lastOracleRaiseAt: number;
+  listingDelay: number;
+}
+
+/** A leg's halt reasons at one block, from the singleton Admin (same surface on v14 and v15). */
+export async function readHaltReasons(
+  provider: Eip1193Provider,
+  admin: Address,
+  pool: Address,
+  leg: Address,
+  block: BlockRef = 'latest',
+): Promise<HaltRead> {
+  const call = async <T>(functionName: string, args: unknown[]): Promise<T> => {
+    const data = encodeFn({ abi: ADMIN_ABI, functionName, args });
+    const out = (await provider.request({
+      method: 'eth_call',
+      params: [{ to: admin, data }, tagOf(block)],
+    })) as Hex;
+    return decodeFn<T>({ abi: ADMIN_ABI, functionName, data: out });
+  };
+  const [[mask, first, raise, oracle], delay] = await Promise.all([
+    call<[bigint, bigint, bigint, bigint]>('haltReasons', [pool, leg]),
+    call<bigint>('listingDelay', [pool]),
+  ]);
+  return {
+    mask: Number(mask),
+    reasons: haltReasonsOf(Number(mask)),
+    firstHaltAt: Number(first),
+    lastRaiseAt: Number(raise),
+    lastOracleRaiseAt: Number(oracle),
+    listingDelay: Number(delay),
   };
 }
