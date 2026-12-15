@@ -37,6 +37,14 @@ describe('cov codec mirrors CovLib.sol / core cov.rs', () => {
     expect(decodeKneeBits(42 | (33 << 6))).toEqual({ kneeCovBps: 8400, kappaKneeBps: 640 });
     expect(decodeKneeBits(0)).toEqual({ kneeCovBps: 0, kappaKneeBps: 0 });
   });
+
+  test('flat lo: 50 bps steps ride kneeBits 12..15, old words stay coarse', () => {
+    const bits = 40 | (10 << 6) | (1 << 12) | (3 << 15) | (38 << 20) | (33 << 26);
+    const knee = 42 | (20 << 6) | (3 << 12);
+    expect(decodeCovBits(bits, knee).flatBps).toBe(650);
+    expect(decodeKneeBits(knee)).toEqual({ kneeCovBps: 8400, kappaKneeBps: 64 });
+    expect(decodeCovBits(bits).flatBps).toBe(500);
+  });
 });
 
 describe('knee decode masks the kappa code to 6 bits', () => {

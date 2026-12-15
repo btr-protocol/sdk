@@ -281,7 +281,7 @@ export {
   readLegV14,
 } from './storage.js';
 export type { CovTerms, KneeTerms } from './cov.js';
-export { decodeCovBits, decodeKneeBits, kappaBps } from './cov.js';
+export { decodeCovBits, decodeKneeBits, flatBps, kappaBps } from './cov.js';
 export type { LegFlagsV14, PoolGates, PoolSwapState } from './flags.js';
 export { POOL_HALT_V14, canSwap, canonicalFlags, legFlagsV14, v12FlagsOfV13 } from './flags.js';
 export type { LiabilitySwapped, RawLog, Swap14 } from './events.js';

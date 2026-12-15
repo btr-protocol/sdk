@@ -2,9 +2,10 @@
  *  with dex-evm `CovLib.sol` and core `cov.rs`. Raw units never leave the pool: `getAsset` returns
  *  the packed words, `getRiskConfig` the bps; this decodes the former into the latter.
  *
- *  `covBits` (u32): c_min 0..5 (2% steps) | t − 1 6..11 (5 bps) | flat 12..14 (5%) | c_max 15..19
- *  (1.05 + 5%) | κ⁻ code 20..25 | κ⁺ code 26..31. `kneeBits` (u16, `Asset` slot 3, read only
- *  while `KNEE_BIT` is set in `flags`): c_k 0..5 (2%) | κ₂ code 6..11; κ₂ = 0 ⇔ no knee. */
+ *  `covBits` (u32): c_min 0..5 (2% steps) | t − 1 6..11 (5 bps) | flat hi 12..14 (5%) | c_max 15..19
+ *  (1.05 + 5%) | κ⁻ code 20..25 | κ⁺ code 26..31. `kneeBits` (u16, `Asset` slot 3): c_k 0..5 (2%)
+ *  | κ₂ code 6..11 | flat lo 12..15 (50 bps); κ₂ = 0 ⇔ no knee. flat = hi·500 + lo·50; old words
+ *  carry lo = 0. THE flat decode is `flatBps` below; every reader calls it. */
 
 /** `CovLib.kappaBps`: a 4-step-per-octave minifloat, code 0..53 → 0..20480 bps. */
 export function kappaBps(code: number): number {
@@ -27,12 +28,17 @@ export interface CovTerms {
   kappaPosBps: number;
 }
 
-export function decodeCovBits(bits: number): CovTerms {
+/** THE one flat decode: coarse 5% steps in `covBits` 12..14 plus fine 50 bps steps in the knee word. */
+export function flatBps(bits: number, kneeBits = 0): number {
+  return (((bits >>> 12) & 7) * 500) + (((kneeBits >>> 12) & 15) * 50);
+}
+
+export function decodeCovBits(bits: number, kneeBits = 0): CovTerms {
   const b = bits >>> 0;
   return {
     cMinBps: (b & 63) * 200,
     targetBps: 10_000 + ((b >>> 6) & 63) * 5,
-    flatBps: ((b >>> 12) & 7) * 500,
+    flatBps: flatBps(b, kneeBits),
     cMaxBps: 10_500 + ((b >>> 15) & 31) * 500,
     kappaNegBps: kappaBps((b >>> 20) & 63),
     kappaPosBps: kappaBps(b >>> 26),

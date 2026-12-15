@@ -5,7 +5,7 @@
  * `cdiv` is ceil. WAD = 1e18, BPS = 1e4. Pro-pool rounding at every site (see IMPL.md).
  * The pack/unpack codec lives in `cov.ts`.
  */
-import { kappaBps } from './cov.js';
+import { flatBps, kappaBps } from './cov.js';
 
 const WAD = 10n ** 18n;
 const BPS = 10_000n;
@@ -36,14 +36,14 @@ function kneeOf(b: bigint, kneeBits: bigint): [bigint, bigint] {
   return [((kneeBits & 63n) * 2n - (b & 63n) * 2n) * 10n ** 16n, kb2];
 }
 
-function side(b: bigint, neg: boolean, kNeg: bigint): Side {
+function side(b: bigint, kneeBits: bigint, neg: boolean, kNeg: bigint): Side {
   const cMin = (b & 63n) * 2n * 10n ** 16n;
   const t = WAD + ((b >> 6n) & 63n) * 5n * 10n ** 14n;
   if (neg) return { pole: cMin, span: t - cMin, kb: kNeg };
   const pole = 105n * 10n ** 16n + ((b >> 15n) & 31n) * 5n * 10n ** 16n;
   return {
     pole,
-    span: pole - t - ((b >> 12n) & 7n) * 5n * 10n ** 16n,
+    span: pole - t - BigInt(flatBps(Number(b & 0xffffffffn), Number(kneeBits & 0xffffn))) * 10n ** 14n,
     kb: BigInt(kappaBps(Number(b >> 26n))),
   };
 }
@@ -86,7 +86,7 @@ export function covToll(
   const c = r0 * l1;
   if (l0 === 0n || a === c) return [0n, false];
   const neg = a < c;
-  const { pole, span, kb } = side(b, neg, kNeg);
+  const { pole, span, kb } = side(b, kneeBits, neg, kNeg);
   const [bk, kb2] = neg ? kneeOf(b, kneeBits) : [0n, 0n];
   const { y, wall } = y1(pole, neg, r1, l1);
   if (wall) return [0n, true];
@@ -101,13 +101,14 @@ export function covToll(
  *  `min(cdiv(cdiv(t·out, face)·WAD, C), out)`. A wall saturates to `out`. Requires `face ≤ l`. */
 export function covDebitToll(
   b: bigint,
+  kneeBits: bigint,
   r: bigint,
   l: bigint,
   face: bigint,
   out: bigint,
   cWad: bigint,
 ): bigint {
-  const [t, wall] = covToll(b, 0n, 0n, r, l, r, l - face);
+  const [t, wall] = covToll(b, kneeBits, 0n, r, l, r, l - face);
   if (wall) return out;
   if (t === 0n) return 0n;
   const d = cdiv(cdiv(t * out, face) * WAD, cWad);
@@ -119,7 +120,7 @@ export function covWalls(b: bigint, r0: bigint, l0: bigint, r1: bigint, l1: bigi
   const a = r1 * l0;
   const c = r0 * l1;
   if (a === c) return false;
-  const { pole } = side(b, a < c, 0n);
+  const { pole } = side(b, 0n, a < c, 0n);
   return y1(pole, a < c, r1, l1).wall;
 }
 
@@ -143,7 +144,7 @@ export function covCap(
   l: bigint,
 ): bigint {
   if (l === 0n) return neg ? r0 : 0n;
-  const { pole, span, kb } = side(b, neg, kNeg);
+  const { pole, span, kb } = side(b, kneeBits, neg, kNeg);
   const [bk, kb2] = neg ? kneeOf(b, kneeBits) : [0n, 0n];
   const y = star(span, kb, kb2, bk);
   if (neg) {

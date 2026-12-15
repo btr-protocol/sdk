@@ -363,6 +363,7 @@ describe('crossExit claim law: the from-leg debit', () => {
       const fair = (face * BigInt(c.c_wad)) / 10n ** 18n;
       const debit = covDebitToll(
         BigInt(BITS),
+        0n,
         BigInt(sp?.reserves ?? '0x0'),
         BigInt(sp?.liabilities ?? '0x0'),
         face,
@@ -404,7 +405,7 @@ describe('crossExit claim law: the from-leg debit', () => {
     const f = BigInt(Math.round(face * 1e6));
     const fair = (f * cw) / 10n ** 18n;
     return (
-      Number(covDebitToll(BigInt(BITS), BigInt(res) * e6, BigInt(liab) * e6, f, fair, cw)) / 1e6
+      Number(covDebitToll(BigInt(BITS), 0n, BigInt(res) * e6, BigInt(liab) * e6, f, fair, cw)) / 1e6
     );
   };
 
