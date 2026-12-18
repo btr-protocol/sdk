@@ -158,3 +158,52 @@ test('wrong-chain roster/abis and duplicate pool tags are refused', async () => 
   await expect(fetchRegistry(143, { fetch: mock(dup) })).rejects.toThrow('duplicate tag');
   expect(await run(['abis', '--chain', '143'], () => {}, { fetch: mock({ chainId: 1 }) })).toBe(1);
 });
+
+test('duplicate live tag with omitted/null status is refused in either order', async () => {
+  const rogue = `0x${'aB'.repeat(20)}`; // mixed case: still the same tag duplicate
+  const [liveP, supP] = [fixture.pools[0]!, fixture.pools[1]!];
+  for (const status of [undefined, null, 'live']) {
+    const dup = { ...liveP, address: rogue, status } as typeof liveP;
+    for (const order of [
+      [dup, liveP],
+      [liveP, dup],
+    ]) {
+      const j = structuredClone(fixture) as { pools: unknown[] };
+      j.pools = [...order, supP];
+      await expect(fetchRegistry(143, { fetch: mock(j) })).rejects.toThrow('duplicate tag');
+      await expect(fetchRegistry(143, { fetch: mock(j), trustLive: true })).rejects.toThrow(
+        'duplicate tag',
+      );
+    }
+  }
+});
+
+test("live pool tagged '__proto__' is compared like any other tag; 'constructor' cannot hit inherited members", async () => {
+  const proto = structuredClone(fixture);
+  proto.pools.push({ ...proto.pools[0]!, tag: '__proto__', status: 'live' });
+  await expect(fetchRegistry(143, { fetch: mock(proto) })).rejects.toThrow('pools.__proto__');
+  const r1 = await fetchRegistry(143, { fetch: mock(proto), trustLive: true });
+  expect(r1.warnings.join()).toContain('pools.__proto__');
+
+  const ctor = structuredClone(fixture);
+  ctor.pools.push({ ...ctor.pools[0]!, tag: 'constructor', status: 'live' });
+  await expect(fetchRegistry(143, { fetch: mock(ctor) })).rejects.toThrow(
+    'pools.constructor: live',
+  );
+  const r2 = await fetchRegistry(143, { fetch: mock(ctor), trustLive: true });
+  expect(r2.warnings.join()).toContain('pools.constructor');
+});
+
+test('single live pool: omitted status normalizes to live; address case matches baked', async () => {
+  const j = structuredClone(fixture) as { pools: Record<string, unknown>[] };
+  const { status: _status, ...rest } = j.pools[0]!;
+  j.pools = [{ ...rest, address: String(rest.address).toLowerCase() }];
+  const r = await fetchRegistry(143, { fetch: mock(j) });
+  expect(r.pools).toHaveLength(1);
+  expect(r.pools[0]!.status).toBe('live');
+  expect(r.otherPools).toEqual([]);
+  expect(r.warnings).toEqual([]);
+  const bad = structuredClone(fixture) as { pools: Record<string, unknown>[] };
+  bad.pools = [{ ...rest, address: `0x${'9'.padStart(40, '0')}` }];
+  await expect(fetchRegistry(143, { fetch: mock(bad) })).rejects.toThrow('pools.btr-core');
+});

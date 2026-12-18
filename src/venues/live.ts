@@ -13,7 +13,7 @@ export interface LivePool {
   address: Address;
   tag: string;
   symbols: string[];
-  /** `live` | `superseded` | ... as served; absent on old payloads (treated as live). */
+  /** `live` | `superseded` | ... as served; absent/null is normalized to `live` on parse. */
   status?: string;
   generation?: string;
 }
@@ -42,13 +42,13 @@ export interface LiveRegistry {
 
 function addrMap(label: string, m: unknown): Record<string, Address> {
   if (!m || typeof m !== 'object') throw new Error(`${label}: not an object`);
-  const out: Record<string, Address> = {};
+  const entries: [string, Address][] = [];
   for (const [k, v] of Object.entries(m)) {
     if (v === null) continue; // null = not served: treated as missing
     if (typeof v !== 'string' || !isAddress(v)) throw new Error(`${label}.${k}: bad address`);
-    out[k] = v;
+    entries.push([k, v]);
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 
 /** Validate the live wire; throws on any malformed address. */
@@ -67,18 +67,21 @@ export function parseLive(j: any): Omit<LiveRegistry, 'source' | 'warnings' | 'i
       address: p.address,
       tag: p.tag,
       symbols: p.symbols ?? [],
-      status: p.status,
+      status: p.status ?? 'live',
       generation: p.generation,
     };
   });
+  // Duplicate = same tag in the same effective status (generations legitimately share a tag
+  // across live/superseded, but the live set must have unique tags).
   const seen = new Set<string>();
   for (const p of all) {
-    if (seen.has(`${p.tag}/${p.status}`)) throw new Error(`pool ${p.tag}: duplicate tag`);
-    seen.add(`${p.tag}/${p.status}`);
+    const key = JSON.stringify([p.tag, p.status]);
+    if (seen.has(key)) throw new Error(`pool ${p.tag}: duplicate tag`);
+    seen.add(key);
   }
-  const pools = all.filter((p) => (p.status ?? 'live') === 'live');
+  const pools = all.filter((p) => p.status === 'live');
   return {
-    otherPools: all.filter((p) => !pools.includes(p)),
+    otherPools: all.filter((p) => p.status !== 'live'),
     degraded: j.degraded === true || j.roster?.degraded === true || !j.roster || !j.abis,
     roster: j.roster ?? null,
     abis: j.abis ?? null,
@@ -126,12 +129,22 @@ function diff(live: Record<string, string>, baked: Record<string, string>, what:
   const hard: string[] = [];
   const soft: string[] = [];
   for (const [k, a] of Object.entries(live)) {
-    const b = baked[k];
-    if (!b) hard.push(`${what}.${k}: live ${a}, absent from baked`);
-    else if (!eqAddr(a, b)) hard.push(`${what}.${k}: live ${a} != baked ${b}`);
+    if (!Object.hasOwn(baked, k)) hard.push(`${what}.${k}: live ${a}, absent from baked`);
+    else if (!eqAddr(a, baked[k]!)) hard.push(`${what}.${k}: live ${a} != baked ${baked[k]}`);
   }
-  for (const k of Object.keys(baked)) if (!(k in live)) soft.push(`${what}.${k}: baked only`);
+  for (const k of Object.keys(baked))
+    if (!Object.hasOwn(live, k)) soft.push(`${what}.${k}: baked only`);
   return { hard, soft };
+}
+
+/** Tag->address map; rejects duplicate tags so the comparison never depends on order. */
+function poolMap(pools: readonly LivePool[]): Record<string, Address> {
+  const seen = new Set<string>();
+  for (const p of pools) {
+    if (seen.has(p.tag)) throw new Error(`pool ${p.tag}: duplicate tag`);
+    seen.add(p.tag);
+  }
+  return Object.fromEntries(pools.map((p) => [p.tag, p.address]));
 }
 
 export interface RegistryOpts extends ApiOpts {
@@ -175,11 +188,7 @@ export async function fetchRegistry(chainId?: number, o: RegistryOpts = {}): Pro
       if (!(k in live.contracts)) soft.push(`contracts.${k}: baked only`);
     for (const [what, l, b] of [
       ['tokens', live.tokens, v.tokens],
-      [
-        'pools',
-        Object.fromEntries(live.pools.map((p) => [p.tag, p.address])),
-        Object.fromEntries(v.pools.map((p) => [p.tag, p.address])),
-      ],
+      ['pools', poolMap(live.pools), poolMap(v.pools)],
     ] as const) {
       const d = diff(l, b, what);
       hard.push(...d.hard);
