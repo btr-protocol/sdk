@@ -511,6 +511,7 @@ describe('audit regressions', () => {
       ...opts,
       amountInUnits: 1n,
       serverFloors: { [USDT.toLowerCase()]: { amountOut: minOut, minOut, tolPbps: 0 } },
+      chainOut: { [USDT.toLowerCase()]: minOut },
     });
     expect(legs?.map((l) => [l.pool, l.amountIn, l.minOut])).toEqual([[P2, 1n, minOut]]);
     const dust = plan(1e-12, 1e-12, [part(a, 0.5, 5e-13, 5e-13), part(b, 0.5, 5e-13, 5e-13)]);
@@ -647,6 +648,7 @@ describe('one hop on one pool: direct Pool.swap encodes what Router.swap would',
     ...O,
     amountInUnits: 1_000_000_000n,
     serverFloors: { [USDT.toLowerCase()]: { amountOut, minOut, tolPbps } },
+    chainOut: { [USDT.toLowerCase()]: amountOut },
     maxTolPbps: tolPbps,
   };
 
@@ -696,6 +698,7 @@ describe('planToLegs', () => {
   /** A server floor on `token`: quoted `out`, floor `min` (18-dec whole units). */
   const floorOn = (token: Address, out: bigint, min: bigint, tolPbps: number) => ({
     serverFloors: { [token.toLowerCase()]: { amountOut: e18(out), minOut: e18(min), tolPbps } },
+    chainOut: { [token.toLowerCase()]: e18(out) },
     maxTolPbps: tolPbps,
   });
 
@@ -829,6 +832,7 @@ describe('planToLegs', () => {
           serverFloors: {
             [USDC.toLowerCase()]: { amountOut: 31_000_000n, minOut: 31_000_000n, tolPbps: 0 },
           },
+          chainOut: { [USDC.toLowerCase()]: 31_000_000n },
           maxTolPbps: 0,
         }),
       );
@@ -913,6 +917,7 @@ describe('server floors — checked against the server amount_out, not the plan 
     slippageFrac: 0.01,
     ...O,
     serverFloors: { [USDT.toLowerCase()]: { amountOut, minOut, tolPbps } },
+    chainOut: { [USDT.toLowerCase()]: amountOut },
     maxTolPbps: tolPbps,
   };
   const single = plan(1, 1, [part(route([P1], ['USDC', 'USDT']), 1, 1, 1)]);
@@ -968,6 +973,7 @@ describe('plans bind to the requested pair', () => {
     ...O,
     amountInUnits: 100_000_000n,
     serverFloors: { [USDT.toLowerCase()]: floor },
+    chainOut: { [USDT.toLowerCase()]: floor.amountOut },
     maxTolPbps: 10_000,
     expectedIn: USDC,
     expectedOut: USDT,
@@ -1041,6 +1047,7 @@ describe('zero floor and on-chain floor check', () => {
     amountInUnits: 100_000_000n,
     maxTolPbps: tol,
     serverFloors: { [USDT.toLowerCase()]: fl },
+    chainOut: { [USDT.toLowerCase()]: fl.amountOut },
   });
 
   test('a zero floor is refused by both builders and by assertServerFloor', () => {
@@ -1069,5 +1076,111 @@ describe('zero floor and on-chain floor check', () => {
     expect(() =>
       assertServerFloor(lifted!.amountOut, lifted!.tolPbps, lifted!.minOut, tol),
     ).not.toThrow();
+  });
+});
+
+const BIND_E18 = 10n ** 18n;
+const BIND_META: Record<string, { address: Address; decimals: number }> = {
+  USDC: { address: USDC, decimals: 6 },
+  USDT: { address: USDT, decimals: 18 },
+};
+const BIND_O = { tokenOf: (s: string) => BIND_META[s], isOfficialPool: () => true };
+
+const bindRt = {
+  legs: [{ poolTag: 'p0', poolAddr: P1, tokenIn: 'USDC', tokenOut: 'USDT' }],
+  tokens: ['USDC', 'USDT'],
+  hops: 1,
+};
+
+// Exact-units mode: every fill carries wire units (as chainLegs builds them).
+const bindPlan = (quotedOut: bigint, exact = true): SwapPlan => ({
+  amountIn: 0,
+  amountOut: 0,
+  isSplit: false,
+  parts: [
+    {
+      route: bindRt as never,
+      fraction: 1,
+      quote: {
+        route: bindRt as never,
+        amountIn: 1_000_000,
+        amountOut: Number(quotedOut / BIND_E18),
+        fills: [
+          {
+            leg: bindRt.legs[0] as never,
+            amountIn: 1_000_000,
+            amountOut: Number(quotedOut / BIND_E18),
+            ...(exact ? { units: { amountIn: 1_000_000n, amountOut: quotedOut } } : {}),
+          },
+        ],
+      },
+    },
+  ],
+});
+
+describe('server floor binds to the quoted terminal output', () => {
+  const quoted = 1000n * BIND_E18;
+  const mk = (served: bigint, quotedOut = quoted) => ({
+    slippageFrac: 0.005,
+    ...BIND_O,
+    amountInUnits: 1_000_000n,
+    serverFloors: { [USDT.toLowerCase()]: { amountOut: served, minOut: served, tolPbps: 0 } },
+    maxTolPbps: 500,
+    plan: bindPlan(quotedOut),
+  });
+  test('router and leg builders refuse a floor derived from a different quote', () => {
+    const { plan, ...opts } = mk((99n * BIND_E18) / 10n);
+    expect(planToRouterPlan(plan, opts)).toBeNull();
+    expect(planToLegs(plan, opts)).toBeNull();
+  });
+  test('a floor equal to the quoted output passes unchanged', () => {
+    const { plan, ...opts } = mk(quoted);
+    const o = { ...opts, chainOut: { [USDT.toLowerCase()]: quoted } };
+    expect(planToRouterPlan(plan, o)?.floors[0].minOut).toBe(quoted);
+    expect(planToLegs(plan, o)).not.toBeNull();
+  });
+  test('exact units without chainOut: null (the units are server-written too)', () => {
+    const { plan, ...opts } = mk(quoted);
+    expect(planToRouterPlan(plan, opts)).toBeNull();
+    expect(planToLegs(plan, opts)).toBeNull();
+  });
+  test('chainOut keys match case-insensitively (checksummed address)', () => {
+    const { plan, ...opts } = mk(quoted);
+    const o = { ...opts, chainOut: { [USDT.toUpperCase()]: quoted } };
+    expect(planToRouterPlan(plan, o)?.floors[0].minOut).toBe(quoted);
+    expect(planToLegs(plan, o)).not.toBeNull();
+  });
+});
+
+describe('non-exact plan: the server floor needs a chain quote', () => {
+  const q = 1000n * BIND_E18;
+  const key = USDT.toLowerCase();
+  const base = { slippageFrac: 0.005, ...BIND_O, maxTolPbps: 10_000 };
+  const served = (amountOut: bigint, minOut = amountOut) => ({
+    [key]: { amountOut, minOut, tolPbps: 0 },
+  });
+  const plan = bindPlan(q, false);
+  test('server floor of 10 against a plan quoting 1000, no chainOut: null on both builders', () => {
+    const o = { ...base, amountInUnits: 1_000_000n, serverFloors: served(10n * BIND_E18) };
+    expect(planToRouterPlan(plan, o)).toBeNull();
+    expect(planToLegs(plan, o)).toBeNull();
+  });
+  test('chainOut lifts the low floor to the tolerance below the chain output', () => {
+    const o = { ...base, serverFloors: served(10n * BIND_E18), chainOut: { [key]: q } };
+    const lifted = (q * 990_000n) / 1_000_000n;
+    expect(planToRouterPlan(plan, { ...o, amountInUnits: 1_000_000n })?.floors[0].minOut).toBe(
+      lifted,
+    );
+    expect(planToLegs(plan, { ...o, amountInUnits: 1_000_000n })?.[0].minOut).toBe(lifted);
+  });
+  test('floor above the chain output: null', () => {
+    const o = { ...base, serverFloors: served(q), chainOut: { [key]: q - 1n } };
+    expect(planToRouterPlan(plan, o)).toBeNull();
+    expect(planToLegs(plan, o)).toBeNull();
+  });
+  test('honest floor with a matching chain quote passes unchanged', () => {
+    const o = { ...base, serverFloors: served(q), chainOut: { [key]: q } };
+    expect(planToRouterPlan(plan, { ...o, amountInUnits: 1_000_000n })?.floors[0].minOut).toBe(q);
+    expect(planToLegs(plan, { ...o, amountInUnits: 1_000_000n })?.[0].minOut).toBe(q);
   });
 });

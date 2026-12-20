@@ -3,6 +3,7 @@ import { POOL_ABI } from '../abis/Pool.js';
 import { depositCallData } from '../calldata.js';
 import { type AbiParameter, encodeAbiParameters, encodeFn } from '../eth/abi.js';
 import { ERC20_ABI } from '../eth/erc20.js';
+import { CHAIN_QUORUM_RPCS } from '../eth/rpcs.generated.js';
 import type { Address } from '../eth/types.js';
 import { buildSwapLiabilityCalls } from '../router/index.js';
 import { run } from './btr.ts';
@@ -380,6 +381,8 @@ describe('chainLegs: SDK planToLegs on the wire route', () => {
     cap: 500,
     tokenOf: (s: string) => (toks[s] ? { address: toks[s], decimals: 18 } : undefined),
     poolOf: (t: string) => pools[t],
+    // Fake chain: 98.5% of the input on every hop (no network).
+    quote: async (_p: string, _i: string, _o: string, amt: bigint) => (amt * 985n) / 1000n,
   });
   const two = [hop('p1', 'A', 'B', 1000n * e, 990n * e), hop('p2', 'B', 'C', 990n * e, 980n * e)];
   const one = [hop('p3', 'A', 'C', 1000n * e, 985n * e)];
@@ -432,6 +435,7 @@ describe('chainLegs: SDK planToLegs on the wire route', () => {
           isOfficialPool: () => true,
           amountInUnits: 1000n * e,
           serverFloors: { [C]: { amountOut: out, minOut: (out * 95n) / 100n, tolPbps: 50_000 } },
+          chainOut: { [C]: out },
           maxTolPbps: 50_000,
         },
       )!;
@@ -525,6 +529,84 @@ describe('chainLegs: SDK planToLegs on the wire route', () => {
       ),
     ).rejects.toThrow(/tol_pbps/);
   });
+  describe('floor re-priced on chain', () => {
+    // A self-consistent compromised server: understates the hop AND the floor, tol 0.
+    const lowball = [hop('p3', 'A', 'C', 1000n * e, (99n * e) / 10n)];
+    const lowFloor = floor((99n * e) / 10n, 0);
+    const chain = (out: bigint) => async () => out;
+    test('low served floor is lifted to the tolerance below the chain output', async () => {
+      const { chainLegs } = await import('./cmds.js');
+      const { legs, lossBps } = await chainLegs(
+        { parts: [{ hops: lowball }], floors: [lowFloor] },
+        { ...opts(1000n * e), quote: chain(985n * e) },
+      );
+      expect(legs.at(-1)?.minOut).toBe((985n * e * 95n) / 100n);
+      expect(lossBps).toBe(500);
+    });
+    test('served floor above what the chain pays refused', async () => {
+      const { chainLegs } = await import('./cmds.js');
+      await expect(
+        chainLegs(
+          { parts: [{ hops: one }], floors: [floor(985n * e, 0)] },
+          { ...opts(1000n * e), quote: chain(900n * e) },
+        ),
+      ).rejects.toThrow(/above the .* the chain pays/);
+    });
+    test('consistent served floor passes unchanged; loss measured against the chain', async () => {
+      const { chainLegs } = await import('./cmds.js');
+      const { legs, lossBps } = await chainLegs(
+        { parts: [{ hops: one }], floors: [floor(985n * e, 10_000)] },
+        { ...opts(1000n * e), quote: chain(985n * e) },
+      );
+      expect(legs.at(-1)?.minOut).toBe((985n * e * 99n) / 100n);
+      expect(lossBps).toBe(100);
+    });
+    test('malformed route is refused before any chain read', async () => {
+      const { chainLegs } = await import('./cmds.js');
+      let calls = 0;
+      const quote = async () => {
+        calls++;
+        return 985n * e;
+      };
+      const bad = [hop('p3', 'D', 'C', 1000n * e, 985n * e)];
+      await expect(
+        chainLegs(
+          { parts: [{ hops: bad }], floors: [floor(985n * e, 50_000)] },
+          { ...opts(1000n * e), quote },
+        ),
+      ).rejects.toThrow(/refused/);
+      expect(calls).toBe(0);
+    });
+    test('lifted floor is split on the chain hop amounts, not the served per-part quotes', async () => {
+      const { chainLegs } = await import('./cmds.js');
+      // Served quotes skew 99:1 between parts; the chain pays both parts evenly (98.5%).
+      const parts = [
+        { hops: [hop('p3', 'A', 'C', 500n * e, 495n * e)] },
+        { hops: [hop('p1', 'A', 'C', 500n * e, 5n * e)] },
+      ];
+      const { legs } = await chainLegs(
+        { parts, floors: [floor(500n * e, 0)] },
+        { ...opts(1000n * e), quote: async (_p, _i, _o, amt) => (amt * 985n) / 1000n },
+      );
+      expect(legs[0].minOut).toBe(legs[1].minOut);
+    });
+    test('no chain quote: refused, never the served value', async () => {
+      const { chainLegs } = await import('./cmds.js');
+      for (const quote of [chain(0n), async () => Promise.reject(new Error('rpc down'))])
+        await expect(
+          chainLegs(
+            { parts: [{ hops: one }], floors: [floor(985n * e, 50_000)] },
+            { ...opts(1000n * e), quote },
+          ),
+        ).rejects.toThrow(/refused/);
+    });
+    test('server amount_out that disagrees with the hop quotes refused (A1 via chainLegs)', async () => {
+      const { chainLegs } = await import('./cmds.js');
+      await expect(
+        chainLegs({ parts: [{ hops: one }], floors: [floor(1000n * e, 50_000)] }, opts(1000n * e)),
+      ).rejects.toThrow(/refused/);
+    });
+  });
   test('non-digit --slippage-bps refused', async () => {
     const { slippageBps } = await import('../pool/slippage.js');
     for (const v of ['0x1f4', '5e2', ' 500 ', '500.0']) expect(() => slippageBps(v)).toThrow();
@@ -540,4 +622,95 @@ test('CLI + MCP reach the API only through SDK fns', () => {
     const raw = [...src.matchAll(/["']\/v1\/[a-z-]+/g)].map((m) => m[0].slice(1));
     expect([f, raw]).toEqual([f, []]);
   }
+});
+
+const QUORUM_URLS = [...(CHAIN_QUORUM_RPCS[143] ?? [])];
+describe('MCP build_swap re-prices the served floor on chain', () => {
+  const quoteSel = sel('getSwapQuote', [Z, Z, 0n]);
+  const outs = (POOL_ABI as readonly { name?: string; outputs?: AbiParameter[] }[]).find(
+    (f) => f.name === 'getSwapQuote',
+  )?.outputs as AbiParameter[];
+  const comps = outs[0] as unknown as { components: AbiParameter[] };
+  const quoteReply = (amountOut: bigint) =>
+    encodeAbiParameters(outs, [
+      Object.fromEntries(
+        comps.components.map((c) => [
+          c.name,
+          c.name === 'amountOut'
+            ? amountOut
+            : /\[\]$/.test(c.type)
+              ? []
+              : /^u?int/.test(c.type)
+                ? 0n
+                : Z,
+        ]),
+      ),
+    ]);
+  /** The back serves a self-consistent route quoting `served`; the chain pays `chainOut`. */
+  const swap = async (served: bigint, chainOut: bigint) => {
+    const { resetChainClientState } = await import('../chain/quote.js');
+    resetChainClientState();
+    // BTR's relay lies (it authored the floor); only the public quorum endpoints tell the truth.
+    replies[quoteSel] = quoteReply(10n ** 30n);
+    const truth = (async (url: string, init?: RequestInit) => {
+      if (!QUORUM_URLS.includes(String(url))) return fetchMock(url, init);
+      const r = JSON.parse(String(init?.body ?? '{}'));
+      const result =
+        r.method === 'eth_chainId'
+          ? '0x8f'
+          : r.method === 'eth_blockNumber'
+            ? '0x10'
+            : quoteReply(chainOut);
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: r.id, result }));
+    }) as unknown as typeof fetch;
+    const ausd = await tok('AUSD');
+    const body = {
+      chain_id: 143,
+      block: { number: 1, timestamp: 1 },
+      source: 'chain',
+      singles: [],
+      refused: [],
+      best: {
+        parts: [
+          {
+            hops: [
+              {
+                pool: 'btr-core',
+                token_in: 'USDC',
+                token_out: 'AUSD',
+                amount_in: '1000000',
+                amount_out: String(served),
+              },
+            ],
+          },
+        ],
+        floors: [{ token: ausd, amount_out: String(served), tol_pbps: 0, min_out: String(served) }],
+      },
+    };
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string) =>
+      String(url).includes('/v1/chain/route')
+        ? new Response(JSON.stringify(body))
+        : new Response('', { status: 500 })) as unknown as typeof fetch;
+    try {
+      return await call(
+        'build_swap',
+        { chain: 143, in: 'USDC', out: 'AUSD', amount: '1', from: FROM },
+        { ...o, fetch: truth },
+      );
+    } finally {
+      globalThis.fetch = real;
+      delete replies[quoteSel];
+    }
+  };
+  test('a floor the server understated is lifted to the chain price', async () => {
+    const r = (await swap(1_000n, 990_000n)) as { lossBps: number };
+    expect(r.lossBps).toBeLessThanOrEqual(500);
+  });
+  test('a floor above the chain output is refused', async () => {
+    await expect(swap(2_000_000n, 990_000n)).rejects.toThrow(/the chain pays/);
+  });
+  test('no chain quote: refused, not served from the server value', async () => {
+    await expect(swap(990_000n, 0n)).rejects.toThrow(/refused/);
+  });
 });

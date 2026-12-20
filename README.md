@@ -89,7 +89,7 @@ const r = await chainRoute({
 const floor = r.best?.floors[0];                 // amount_out, min_out, tol_pbps (bounded client-side)
 ```
 
-`chainRoute` / `chainQuote` reject a server floor wider than your own slippage policy. `amount_out` is server-authored: re-price on chain before signing.
+`chainRoute` / `chainQuote` reject a server floor wider than your own slippage policy. `amount_out` is server-authored: re-price on chain before signing. With `serverFloors` the builders (`planToLegs`, `planToRouterPlan`) bind the floor to a quote the server did not write: pass `chainOut` (per output token, from `getSwapQuote`) and it goes through `floorAgainstChain` (a low floor is lifted, one above the chain is refused); without `chainOut` they return null in every mode (the floor and the fill units are both server-written; native out is keyed by the wrapped address), and in exact-units mode `amount_out` must also equal the plan's own summed output. The CLI/MCP `build-swap` / `build-approve` re-price every hop on chain through the chain's public RPC quorum (`quorumProvider`: two endpoints must agree, never BTR's own relay) and refuse when no chain quote is available.
 
 ### Route + approve + swap
 

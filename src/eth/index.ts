@@ -257,3 +257,4 @@ export function keccak256Input(data: Input): `0x${string}` {
 
 // Independent quorum endpoints per chain (three distinct operators; the front's read quorum).
 export { CHAIN_QUORUM_RPCS } from './rpcs.generated';
+export { QUORUM, quorumProvider } from './quorum';

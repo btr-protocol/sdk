@@ -107,7 +107,11 @@ function applyTolPbps(amount: bigint, tolPbps: number): bigint {
  *
  * Neither check is independent of the server: it authors the quote AND the floor, so a plan's own
  * `quote` cannot vouch for them either. The only independent bound is an on-chain quote of the
- * encoded plan: re-price the exact input and pass the result to {@link floorAgainstChain}.
+ * encoded plan: re-price the exact input and pass the result to {@link floorAgainstChain}. The
+ * builders enforce what they can see: in exact-units mode `planToLegs` and `planToRouterPlan` return
+ * null unless `amount_out` equals the plan's summed terminal output. The on-chain re-price is the
+ * CALLER's, enforced in the SDK's own CLI/MCP `chainLegs` (refused when no chain quote exists);
+ * a library caller that skips it encodes a floor only the server vouched for.
  * A zero floor is refused outright: it bounds nothing.
  */
 export function assertServerFloor(
@@ -147,6 +151,21 @@ export function floorAgainstChain(
   if (floor.minOut >= lowest) return floor;
   return { amountOut: chainOut, minOut: lowest, tolPbps };
 }
+
+/** EXACT MODE: every fill of every part carries its wire units. */
+const isExactPlan = (parts: SwapPlan['parts']): boolean =>
+  parts.length > 0 &&
+  parts.every((p) => p.quote.fills.length > 0 && p.quote.fills.every((f) => f.units));
+
+/** A part's terminal output in base units: the wire units when carried, else the f64 amount. */
+const terminalOut = (part: SwapPlan['parts'][number], decimals: number): bigint =>
+  part.quote.fills.at(-1)?.units?.amountOut ?? toUnits(part.quote.amountOut, decimals);
+
+/** The binding between a server floor and the plan it floors: the floor was derived from the SUM of
+ *  the parts' terminal outputs, so a plan quoting anything else is not the one floored. Shared by the
+ *  leg and router builders. */
+const floorCoversQuote = (quotedTotal: bigint, server: { amountOut: bigint }): boolean =>
+  quotedTotal === server.amountOut;
 
 export interface TokenMeta {
   address: Address;
@@ -191,19 +210,21 @@ export interface PlanLegOpts {
    *  Split parts are carved from this bigint and sum back to it EXACTLY. */
   amountInUnits?: bigint;
   /** Server-authored end-to-end floors from `/v1/chain/quote|route`, keyed by lowercase output token.
-   *  Each carries the SAME `amount_out` the floor was derived from, in output base units: the
-   *  check is `min_out = amount_out·(1e6 − tol_pbps)/1e6` on the server's own integer, never on
-   *  the f64 plan amount, which truncates 18 decimals and would fail (or pass) the wrong check.
-   *  When present the builder encodes THAT floor (verified with {@link assertServerFloor}) and
-   *  never picks a tolerance itself. The floor is END-TO-END: on the leg path it is allocated
-   *  across the parts landing the same token (`planToLegs`), and a two-leg part scales its
-   *  intermediate hop; only the delivered token's floor is server-authored. A chained hop 2 is
-   *  then funded at `leg1Quoted·(1−tol)` and floored at ≈ `leg2Quoted·(1−tol)`: ZERO margin, so
-   *  adverse drift after hop 1 mines reverts `ThresholdViolation`. Route cross parts through
-   *  `planToRouterPlan` where the aggregate floor is enforced once. REQUIRED for a chained part:
-   *  `planToLegs` returns null rather than author a hop-2 floor of its own (`slippageFrac` floors
-   *  direct legs only). */
+   *  Each carries the `amount_out` it was derived from, in output base units; the check is
+   *  `min_out = amount_out·(1e6 − tol_pbps)/1e6` on that integer ({@link assertServerFloor}), never
+   *  on the f64 plan amount. The server vouches for both sides, so the floor is bound to something
+   *  it did not author (see {@link bindServerFloor}): in exact-units mode `amount_out` must equal the
+   *  plan's Σ terminal output, and `chainOut` (REQUIRED) lifts or refuses it. The floor is END-TO-END: on the leg path it is allocated across the parts
+   *  landing the same token, and a chained hop 2 is funded at `leg1Quoted·(1−tol)` with zero margin,
+   *  so route cross parts through `planToRouterPlan`. A chained part with no server floor is null:
+   *  the SDK never authors a hop-2 floor (`slippageFrac` floors direct legs only). */
   serverFloors?: Record<string, { amountOut: bigint; minOut: bigint; tolPbps: number }>;
+  /** On-chain output of the exact input (`getSwapQuote` / Router quote), summed over the parts landing
+   *  each output token, keyed by token address (any case). A native-out swap is keyed by the WRAPPED
+   *  address, as the plan is. REQUIRED whenever `serverFloors` is set, in any mode (missing: null):
+   *  the floor and the plan's units are both server-written. Passed through {@link floorAgainstChain}:
+   *  a low floor is lifted to `maxTolPbps` below it, one above it is null. */
+  chainOut?: Record<string, bigint>;
   /** Ceiling on the server's `tol_pbps`, in pbps, from the CALLER's own slippage policy. REQUIRED
    *  whenever `serverFloors` is set: {@link assertServerFloor} can only prove the floor agrees
    *  with the server's own `amount_out`, and the widest tolerance the service will author (99.9%)
@@ -238,6 +259,30 @@ function serverTolCeiling(caller: string, opts: PlanLegOpts): number {
     throw new Error(`${caller}: maxTolPbps is required whenever serverFloors is set`);
   }
   return opts.maxTolPbps;
+}
+
+/** The ONE binding of a server floor to a quote it did not author, shared by both builders. The
+ *  floor and the plan's own fill units are both server-written, so `chainOut` for `token` is REQUIRED
+ *  in every mode (missing: null). It goes through {@link floorAgainstChain} (lift, or null above the
+ *  chain); in exact mode the floor must also cover the plan's summed output ({@link floorCoversQuote}),
+ *  a consistency check only. Keys of `opts.chainOut` are matched case-insensitively. */
+function bindServerFloor(
+  caller: string,
+  server: { amountOut: bigint; minOut: bigint; tolPbps: number },
+  quotedTotal: bigint,
+  exact: boolean,
+  token: string,
+  opts: PlanLegOpts,
+): { amountOut: bigint; minOut: bigint; tolPbps: number } | null {
+  const ceiling = serverTolCeiling(caller, opts);
+  assertServerFloor(server.amountOut, server.tolPbps, server.minOut, ceiling);
+  if (exact && !floorCoversQuote(quotedTotal, server)) return null;
+  const want = token.toLowerCase();
+  const chainOut = Object.entries(opts.chainOut ?? {}).find(([k]) => k.toLowerCase() === want)?.[1];
+  if (chainOut === undefined) return null;
+  const bound = floorAgainstChain(chainOut, server, ceiling);
+  if (bound) assertServerFloor(bound.amountOut, bound.tolPbps, bound.minOut, ceiling);
+  return bound;
 }
 
 /** EIP-7528 native sentinel (`SC.NATIVE`). Legs are always expressed in the wrapped address; only
@@ -348,9 +393,7 @@ export function planToLegs(plan: SwapPlan, opts: PlanLegOpts): ExecLeg[] | null 
       if (f.units && (f.units.amountIn <= 0n || f.units.amountOut <= 0n)) return null;
     }
   }
-  const exact =
-    ordered.length > 0 &&
-    ordered.every((p) => p.quote.fills.length > 0 && p.quote.fills.every((f) => f.units));
+  const exact = isExactPlan(ordered);
   if (exact) {
     for (const p of ordered) {
       const f = p.quote.fills;
@@ -365,8 +408,6 @@ export function planToLegs(plan: SwapPlan, opts: PlanLegOpts): ExecLeg[] | null 
   const carveF = inputCarver(plan, ordered.length, opts.amountInUnits);
   const carve = (fraction: number, i: number, decimals: number): bigint =>
     exact ? (ordered[i].quote.fills[0].units?.amountIn ?? 0n) : carveF(fraction, i, decimals);
-  const finalOut = (part: SwapPlan['parts'][number], decimals: number): bigint =>
-    part.quote.fills.at(-1)?.units?.amountOut ?? toUnits(part.quote.amountOut, decimals);
   const parts: SwapPlan['parts'] = [];
   const partIn: bigint[] = [];
   for (const [i, part] of ordered.entries()) {
@@ -404,22 +445,21 @@ export function planToLegs(plan: SwapPlan, opts: PlanLegOpts): ExecLeg[] | null 
     if (!server) continue;
     byFloor.set(server, [
       ...(byFloor.get(server) ?? []),
-      { idx: i, q: finalOut(part, out.decimals) },
+      { idx: i, q: terminalOut(part, out.decimals) },
     ]);
   }
-  for (const [server, slices] of byFloor) {
-    assertServerFloor(
-      server.amountOut,
-      server.tolPbps,
-      server.minOut,
-      serverTolCeiling('planToLegs', opts),
-    );
+  const bound = new Map<
+    NonNullable<PlanLegOpts['serverFloors']>[string],
+    NonNullable<PlanLegOpts['serverFloors']>[string]
+  >();
+  for (const [served, slices] of byFloor) {
     const total = slices.reduce((s, x) => s + x.q, 0n);
     // Nothing quoted for a floored token: no slice can carry the floor. Fail closed.
     if (total <= 0n) return null;
-    // The floor was derived from the SUM of the parts' terminal outputs: a part reporting a
-    // deflated (or inflated) last hop no longer adds up to it, so the plan is not the one floored.
-    if (exact && total !== server.amountOut) return null;
+    const token = opts.tokenOf(parts[slices[0].idx].route.legs.at(-1)!.tokenOut)!.address;
+    const server = bindServerFloor('planToLegs', served, total, exact, token, opts);
+    if (!server) return null;
+    bound.set(served, server);
     const shares = slices.map((x) => (server.minOut * x.q) / total);
     // The division residual (≤ slices.length wei) rides on the LARGEST slice: it has the most
     // headroom, where adding it to a chained slice could floor hop 2 a wei above what hop 1 funds.
@@ -442,7 +482,7 @@ export function planToLegs(plan: SwapPlan, opts: PlanLegOpts): ExecLeg[] | null 
       const tout = opts.tokenOf(rl[0].tokenOut);
       if (!rl[0].poolAddr || !tin || !tout) return null;
       if (!opts.isOfficialPool(rl[0].poolAddr as Address)) return null;
-      const quotedOut = finalOut(part, tout.decimals);
+      const quotedOut = terminalOut(part, tout.decimals);
       legs.push({
         pool: rl[0].poolAddr as Address,
         tokenIn: tin.address,
@@ -474,7 +514,8 @@ export function planToLegs(plan: SwapPlan, opts: PlanLegOpts): ExecLeg[] | null 
       // with `amountIn: 0n` and a floor that scales to 0 (`ThresholdViolation`/`ZeroValue`), the
       // whole point of planning being to never emit a leg with no floor. Fail closed.
       if (leg1Quoted <= 0n) return null;
-      const server = opts.serverFloors?.[t2out.address.toLowerCase()];
+      const served = opts.serverFloors?.[t2out.address.toLowerCase()];
+      const server = served && bound.get(served);
       const leg2MinOut = serverFloorByPart.get(i);
       // A chained part is floored by the SERVER or not at all. A no-server fallback would floor
       // hop 2 at `q2·(1−s)²` (hop 1's floor funds hop 2, then `s` again on top) while the UI
@@ -482,7 +523,7 @@ export function planToLegs(plan: SwapPlan, opts: PlanLegOpts): ExecLeg[] | null 
       // floor; fail closed and let the caller fetch `/v1/chain/route`.
       if (!server || leg2MinOut === undefined) return null;
       const leg1MinOut = applyTolPbps(leg1Quoted, server.tolPbps);
-      const leg2Quoted = finalOut(part, t2out.decimals);
+      const leg2Quoted = terminalOut(part, t2out.decimals);
       // LEG 2 IS FUNDED BY LEG 1'S FLOOR, NOT LEG 1'S QUOTE, and floored at this part's allocated
       // slice of the end-to-end server floor (`serverFloorByPart`), never the whole floor.
       legs.push({
@@ -925,22 +966,19 @@ export function planToRouterPlan(plan: SwapPlan, opts: PlanLegOpts): RouterPlan 
     const cur = quoted.get(key);
     quoted.set(key, {
       token: terminal.address,
-      amount: (cur?.amount ?? 0n) + toUnits(part.quote.amountOut, terminal.decimals),
+      amount: (cur?.amount ?? 0n) + terminalOut(part, terminal.decimals),
     });
   }
   if (parts.length === 0) return null;
 
+  const exact = isExactPlan(ordered);
   const floors: RouterFloor[] = [];
   for (const { token, amount } of quoted.values()) {
     const server = opts.serverFloors?.[token.toLowerCase()];
     if (server) {
-      assertServerFloor(
-        server.amountOut,
-        server.tolPbps,
-        server.minOut,
-        serverTolCeiling('planToRouterPlan', opts),
-      );
-      floors.push({ token, minOut: server.minOut });
+      const bound = bindServerFloor('planToRouterPlan', server, amount, exact, token, opts);
+      if (!bound) return null;
+      floors.push({ token, minOut: bound.minOut });
     } else if (opts.serverFloors) {
       // Floors supplied but none for this output: the plan delivers a token the server never
       // floored. A client-slippage floor here would be a promise nobody made. No plan.

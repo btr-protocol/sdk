@@ -433,7 +433,10 @@ type Tok = { address: string; decimals: number };
 
 /** `/v1/chain/route` best -> exec legs through SDK `planToLegs` (the front's builder): exact wire
  *  units, server floor allocated across parts, entry/exit bound to the requested pair, >2-hop parts
- *  refused. `lossBps` is the encoded Σ floor against the server's `amount_out`; above min(bps, cap) refused. */
+ *  refused. The server is not a trust anchor for its own floor: every hop is re-priced on chain
+ *  (`o.quote`, `getSwapQuote`) at the exact input and the floor goes through `floorAgainstChain`
+ *  (a low floor is lifted to the tolerance below the chain price, one above it refused). `lossBps` is the encoded Σ floor against the chain
+ *  output; above min(bps, cap) refused. No chain quote: refused, never the server value. */
 export async function chainLegs(
   best: { parts: { hops: Hop[] }[]; floors: Floor[] },
   o: {
@@ -444,69 +447,110 @@ export async function chainLegs(
     cap?: number;
     tokenOf: (sym: string) => Tok | undefined;
     poolOf: (tag: string) => string | undefined;
+    /** On-chain `getSwapQuote` output of `pool` for `amountIn` of `tokenIn` -> `tokenOut`. */
+    quote: (pool: string, tokenIn: string, tokenOut: string, amountIn: bigint) => Promise<bigint>;
   },
 ) {
-  const { planToLegs } = await import('../router/index.js');
+  const { planToLegs, floorAgainstChain } = await import('../router/index.js');
   const cap = o.cap ?? MAX_SLIPPAGE_BPS;
+  const limit = Math.min(o.bps, cap);
   const f = best.floors[0];
   if (!f || best.floors.length !== 1) throw new Error('route must carry exactly one floor');
-  const parts = best.parts.map((p) => {
-    const legs = p.hops.map((h) => ({
-      poolTag: h.pool,
-      poolAddr: o.poolOf(h.pool),
-      tokenIn: h.token_in,
-      tokenOut: h.token_out,
-    }));
-    const route = {
-      legs,
-      tokens: [legs[0]?.tokenIn, ...legs.map((l) => l.tokenOut)],
-      hops: legs.length,
-    };
-    const fills = p.hops.map((h, k) => ({
-      leg: legs[k],
-      amountIn: Number(h.amount_in),
-      amountOut: Number(h.amount_out),
-      units: { amountIn: BigInt(h.amount_in), amountOut: BigInt(h.amount_out) },
-    }));
-    const amountIn = Number(p.hops[0]?.amount_in ?? 0);
-    const amountOut = Number(p.hops.at(-1)?.amount_out ?? 0);
-    return {
-      route: route as never,
-      fraction:
-        Number((BigInt(p.hops[0]?.amount_in ?? 0) * 1_000_000_000_000n) / o.amountIn) / 1e12,
-      quote: { route: route as never, amountIn, amountOut, fills },
-    };
-  });
+  const served = {
+    amountOut: BigInt(f.amount_out),
+    minOut: BigInt(f.min_out),
+    tolPbps: f.tol_pbps,
+  };
   // Trust: a pool is official iff the live registry (`poolOf`) names its tag; a compromised
   // registry is out of scope here, and the route's pools are bound to it, not to the server.
   const official = new Set(
     best.parts.flatMap((p) => p.hops.map((h) => o.poolOf(h.pool)?.toLowerCase())),
   );
-  const legs = planToLegs(
-    { amountIn: 0, amountOut: 0, parts, isSplit: parts.length > 1 },
-    {
-      slippageFrac: Math.min(o.bps, cap) / 10_000,
-      tokenOf: o.tokenOf as never,
-      isOfficialPool: (a) => official.has(a.toLowerCase()),
-      amountInUnits: o.amountIn,
-      expectedIn: o.tin.address as `0x${string}`,
-      expectedOut: o.tout.address as `0x${string}`,
-      serverFloors: {
-        [o.tout.address.toLowerCase()]: {
-          amountOut: BigInt(f.amount_out),
-          minOut: BigInt(f.min_out),
-          tolPbps: f.tol_pbps,
-        },
+  const build = (hopsOf: Hop[][], fl: typeof served, chainOut: bigint) => {
+    const parts = hopsOf.map((hops) => {
+      const legs = hops.map((h) => ({
+        poolTag: h.pool,
+        poolAddr: o.poolOf(h.pool),
+        tokenIn: h.token_in,
+        tokenOut: h.token_out,
+      }));
+      const route = {
+        legs,
+        tokens: [legs[0]?.tokenIn, ...legs.map((l) => l.tokenOut)],
+        hops: legs.length,
+      };
+      const fills = hops.map((h, k) => ({
+        leg: legs[k],
+        amountIn: Number(h.amount_in),
+        amountOut: Number(h.amount_out),
+        units: { amountIn: BigInt(h.amount_in), amountOut: BigInt(h.amount_out) },
+      }));
+      const amountIn = Number(hops[0]?.amount_in ?? 0);
+      const amountOut = Number(hops.at(-1)?.amount_out ?? 0);
+      return {
+        route: route as never,
+        fraction:
+          Number((BigInt(hops[0]?.amount_in ?? 0) * 1_000_000_000_000n) / o.amountIn) / 1e12,
+        quote: { route: route as never, amountIn, amountOut, fills },
+      };
+    });
+    const legs = planToLegs(
+      { amountIn: 0, amountOut: 0, parts, isSplit: parts.length > 1 },
+      {
+        slippageFrac: limit / 10_000,
+        tokenOf: o.tokenOf as never,
+        isOfficialPool: (a) => official.has(a.toLowerCase()),
+        amountInUnits: o.amountIn,
+        expectedIn: o.tin.address as `0x${string}`,
+        expectedOut: o.tout.address as `0x${string}`,
+        serverFloors: { [o.tout.address.toLowerCase()]: fl },
+        chainOut: { [o.tout.address.toLowerCase()]: chainOut },
+        maxTolPbps: limit * 100,
       },
-      maxTolPbps: Math.min(o.bps, cap) * 100,
-    },
+    );
+    if (!legs)
+      throw new Error('route refused: parts do not match the requested pair, floor or hop limit');
+    return legs;
+  };
+  // The server's route must be well formed and self-consistent BEFORE any of it reaches an RPC
+  // (structure only: the placeholder chain output is the server's own, the result is discarded).
+  const servedHops = best.parts.map((p) => p.hops);
+  build(servedHops, served, served.amountOut);
+  // Re-price every part hop by hop on chain, each hop read at the previous hop's chain output.
+  const priced = await Promise.all(
+    best.parts.map(async (p) => {
+      let amt = BigInt(p.hops[0]?.amount_in ?? 0);
+      const hops: Hop[] = [];
+      for (const h of p.hops) {
+        const pool = o.poolOf(h.pool);
+        const ti = o.tokenOf(h.token_in)?.address;
+        const to = o.tokenOf(h.token_out)?.address;
+        if (!pool || !ti || !to)
+          throw new Error('route refused: pool or token not in the registry');
+        let out: bigint;
+        try {
+          out = await o.quote(pool, ti, to, amt);
+        } catch {
+          throw new Error('route refused: could not re-price on chain');
+        }
+        if (out <= 0n) throw new Error('route refused: no chain quote for this route');
+        hops.push({ ...h, amount_in: String(amt), amount_out: String(out) });
+        amt = out;
+      }
+      return hops;
+    }),
   );
-  if (!legs)
-    throw new Error('route refused: parts do not match the requested pair, floor or hop limit');
+  const chainOut = priced.reduce((s, h) => s + BigInt(h.at(-1)?.amount_out ?? 0), 0n);
+  const floor = floorAgainstChain(chainOut, served, limit * 100);
+  if (!floor)
+    throw new Error(`served minimum ${served.minOut} is above the ${chainOut} the chain pays`);
+  // A lifted floor is derived from the chain output: split it on the chain's own hop amounts, so a
+  // skewed server split cannot make a part revert. An unlifted one keeps the served hops.
+  const legs =
+    floor === served ? build(servedHops, served, chainOut) : build(priced, floor, chainOut);
   // A part's final leg is the one not followed by its chained hop 2.
   const minOut = legs.reduce((s, l, i) => (legs[i + 1]?.chained ? s : s + l.minOut), 0n);
-  const loss = lossBps(BigInt(f.amount_out), minOut);
-  const limit = Math.min(o.bps, cap);
+  const loss = lossBps(chainOut, minOut);
   if (loss > limit) throw new Error(`route loss ${loss} bps above the ${limit} bps limit`);
   return { legs, lossBps: loss };
 }
@@ -519,6 +563,10 @@ async function swapLegs(a: Args) {
   const recipient = recipientArg(a, from, await fetchRegistry(a.chain, a.o));
   const { r, tin, tout, amountIn, si, so } = await route(a);
   if (!r.best) throw new Error(`no route ${si} -> ${so}`);
+  const { getSwapQuote } = await import('../pool/index.js');
+  // The re-price reads the chain's public quorum, never BTR's relay that authored the floor.
+  const { quorumProvider } = await import('../eth/quorum.js');
+  const reader = quorumProvider(a.chain, { fetch: a.o.fetch, timeout: a.o.timeoutMs });
   const { legs, lossBps: loss } = await chainLegs(r.best, {
     tin,
     tout,
@@ -532,6 +580,16 @@ async function swapLegs(a: Args) {
     },
     // Registry trust: `tin.reg` (live registry) is the sole authority for pool/token addresses.
     poolOf: (tag) => tin.reg.pools.find((x) => x.tag === tag)?.address,
+    quote: async (pool, tokenIn, tokenOut, amt) =>
+      (
+        await getSwapQuote(
+          reader,
+          pool as `0x${string}`,
+          tokenIn as `0x${string}`,
+          tokenOut as `0x${string}`,
+          amt,
+        )
+      ).amountOut,
   });
   const opts = { recipient: recipient as `0x${string}`, sender: from as `0x${string}` };
   const head = {

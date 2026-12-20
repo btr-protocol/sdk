@@ -259,6 +259,7 @@ test('a chained hop 2 is funded by hop 1 floor and floored on the server number'
   const legs = legsOf(crossPlan(), {
     slippageFrac: 0.5, // ignored on a chained part: the server tolerance scales hop 1
     serverFloors: { [c.address.toLowerCase()]: floor },
+    chainOut: { [c.address.toLowerCase()]: amountOut },
     maxTolPbps: floor.tolPbps,
   });
   expect(legs?.length).toBe(2);
