@@ -1,10 +1,15 @@
 # Changelog
 
-## 2.0.0 - 2026-12-10
+## 2.0.0 - 2026-12-20
 
 Major under the 1.0.0 rules: type fields are removed and `buildSwapCalls` returns different calls
 for native MON. The deprecated v12-numbered exports and `FLAGS_V13` are still exported; their
 removal moves to a later major.
+
+### Fixed
+
+- `fetchRegistry` rejects a pool tag listed twice, with or without a `status`, and keeps tags such as
+  `__proto__` as ordinary keys.
 
 ### Changed
 
