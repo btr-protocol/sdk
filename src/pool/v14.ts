@@ -6,18 +6,18 @@
  * `poolHalt`, `swapGated`, `inSwapGate`, `hotGate`) keep their signature and outputs on v15.
  */
 
-import { ADMIN_ABI } from '../abis/Admin.js';
-import { POOL_ABI } from '../abis/Pool.js';
-import { ABI_GENERATION_V15, abiGenerationOf } from '../abis/generation.js';
-import { type Abi, decodeFn, encodeFn } from '../eth/abi.js';
-import { checksumAddress } from '../eth/index.js';
-import type { Address, Eip1193Provider, Hex } from '../eth/types.js';
-import type { Swap14 } from './events.js';
-import { type HaltReason, type PoolSwapState, canSwap, haltReasonsOf } from './flags.js';
+import { ADMIN_ABI } from "../abis/Admin.js";
+import { POOL_ABI } from "../abis/Pool.js";
+import { ABI_GENERATION_V15, abiGenerationOf } from "../abis/generation.js";
+import { type Abi, decodeFn, encodeFn } from "../eth/abi.js";
+import { checksumAddress } from "../eth/index.js";
+import type { Address, Eip1193Provider, Hex } from "../eth/types.js";
+import type { Swap14 } from "./events.js";
+import { type HaltReason, type PoolSwapState, canSwap, haltReasonsOf } from "./flags.js";
 
 /** Block for a read: a number or a tag. */
-export type BlockRef = bigint | number | 'latest' | 'safe' | 'finalized';
-const tagOf = (b: BlockRef): string => (typeof b === 'string' ? b : `0x${BigInt(b).toString(16)}`);
+export type BlockRef = bigint | number | "latest" | "safe" | "finalized";
+const tagOf = (b: BlockRef): string => (typeof b === "string" ? b : `0x${BigInt(b).toString(16)}`);
 
 async function view<T>(
   provider: Eip1193Provider,
@@ -28,7 +28,7 @@ async function view<T>(
 ): Promise<T> {
   const data = encodeFn({ abi: POOL_ABI, functionName, args });
   const out = (await provider.request({
-    method: 'eth_call',
+    method: "eth_call",
     params: [{ to: pool, data }, block],
   })) as Hex;
   return decodeFn<T>({ abi: POOL_ABI, functionName, data: out });
@@ -38,13 +38,13 @@ async function view<T>(
 export async function readStorageVersion(
   provider: Eip1193Provider,
   pool: Address,
-  block: BlockRef = 'latest',
+  block: BlockRef = "latest",
 ): Promise<number> {
-  return Number(await view<bigint>(provider, pool, tagOf(block), 'storageVersion'));
+  return Number(await view<bigint>(provider, pool, tagOf(block), "storageVersion"));
 }
 
 async function requireV14(provider: Eip1193Provider, pool: Address, at: string, who: string) {
-  const v = Number(await view<bigint>(provider, pool, at, 'storageVersion'));
+  const v = Number(await view<bigint>(provider, pool, at, "storageVersion"));
   if (v !== 14 && v !== 15) throw new Error(`${who}: ${pool} is storageVersion ${v}, not 14 or 15`);
 }
 
@@ -59,8 +59,8 @@ export async function readPoolAbi(
   const storageVersion = await readStorageVersion(provider, pool);
   const generation = abiGenerationOf(storageVersion);
   // Lazy: the bundled generations are large and the pool barrel rides the front's shell.
-  const { fetchAbi } = await import('../abis/fetch.js');
-  return { storageVersion, generation, abi: await fetchAbi('Pool', chainId, generation) };
+  const { fetchAbi } = await import("../abis/fetch.js");
+  return { storageVersion, generation, abi: await fetchAbi("Pool", chainId, generation) };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -86,16 +86,16 @@ export interface LegMap {
 export async function readLegMap(
   provider: Eip1193Provider,
   pool: Address,
-  block: BlockRef = 'latest',
+  block: BlockRef = "latest",
 ): Promise<LegMap> {
   const at = tagOf(block);
-  await requireV14(provider, pool, at, 'readLegMap');
-  const before = Number(await view<bigint>(provider, pool, at, 'legEpoch'));
-  const tokens = await view<Address[]>(provider, pool, at, 'getLegs');
+  await requireV14(provider, pool, at, "readLegMap");
+  const before = Number(await view<bigint>(provider, pool, at, "legEpoch"));
+  const tokens = await view<Address[]>(provider, pool, at, "getLegs");
   const ids = await Promise.all(
-    tokens.map((t) => view<[bigint, boolean]>(provider, pool, at, 'legIdOf', [t])),
+    tokens.map((t) => view<[bigint, boolean]>(provider, pool, at, "legIdOf", [t])),
   );
-  const after = Number(await view<bigint>(provider, pool, at, 'legEpoch'));
+  const after = Number(await view<bigint>(provider, pool, at, "legEpoch"));
   if (before !== after)
     throw new Error(`readLegMap: legEpoch moved ${before} -> ${after} during the read`);
   const tokenOf = new Map<number, Address>();
@@ -152,16 +152,16 @@ export async function readSwapGates(
   tokenOut: Address,
   o: { caller?: Address; block?: BlockRef } = {},
 ): Promise<SwapGateRead> {
-  const at = tagOf(o.block ?? 'latest');
-  await requireV14(provider, pool, at, 'readSwapGates');
+  const at = tagOf(o.block ?? "latest");
+  await requireV14(provider, pool, at, "readSwapGates");
   const caller = o.caller?.toLowerCase();
   const [fi, fo, halt, gated, listed, hot] = await Promise.all([
-    view<bigint>(provider, pool, at, 'getRiskFlags', [tokenIn]),
-    view<bigint>(provider, pool, at, 'getRiskFlags', [tokenOut]),
-    view<bigint>(provider, pool, at, 'poolHalt'),
-    view<boolean>(provider, pool, at, 'swapGated'),
-    o.caller ? view<boolean>(provider, pool, at, 'inSwapGate', [o.caller]) : false,
-    o.caller ? view<readonly Address[]>(provider, pool, at, 'hotGate') : [],
+    view<bigint>(provider, pool, at, "getRiskFlags", [tokenIn]),
+    view<bigint>(provider, pool, at, "getRiskFlags", [tokenOut]),
+    view<bigint>(provider, pool, at, "poolHalt"),
+    view<boolean>(provider, pool, at, "swapGated"),
+    o.caller ? view<boolean>(provider, pool, at, "inSwapGate", [o.caller]) : false,
+    o.caller ? view<readonly Address[]>(provider, pool, at, "hotGate") : [],
   ]);
   const member = listed || hot.some((g) => g.toLowerCase() === caller);
   const state = { poolHalt: Number(halt), swapGated: gated };
@@ -181,11 +181,15 @@ export async function readSwapGates(
 // ─────────────────────────────────────────────────────────────
 
 /** `Pool.impactOf(token)` at one block (v15): the leg's C3 (impact floor + follow-on toll, `c3`
- *  for `impactStep`), its size this block (`armSum`: the `acc` of a fill priced in `block`, 0 in
+ *  for `impactStep`), its size this block (`armSum`, 2^-10 ppm: the `acc` of a fill priced in `block`, 0 in
  *  any later one), the KEY armed hint, and the block it was read at. */
 export interface ImpactRead {
   c3: bigint;
   armSum: bigint;
+  /** 1 + blocks since the leg's lane class last armed (0 = none); `impactClsAge` input. */
+  ca: bigint;
+  /** That class arm's |D'| / 500. */
+  cm: bigint;
   armed: boolean;
   block: bigint;
   timestamp: bigint;
@@ -197,25 +201,25 @@ export async function readImpactOf(
   provider: Eip1193Provider,
   pool: Address,
   token: Address,
-  block: BlockRef = 'latest',
+  block: BlockRef = "latest",
 ): Promise<ImpactRead> {
   // pin a moving tag to one block: the header and the view must agree on U's block
   const head = (await provider.request({
-    method: 'eth_getBlockByNumber',
+    method: "eth_getBlockByNumber",
     params: [tagOf(block), false],
   })) as { number: Hex; timestamp: Hex };
   const at = head.number;
-  const v = Number(await view<bigint>(provider, pool, at, 'storageVersion'));
+  const v = Number(await view<bigint>(provider, pool, at, "storageVersion"));
   if (v !== 15) throw new Error(`readImpactOf: ${pool} is storageVersion ${v}, not 15`);
-  const { fetchAbi } = await import('../abis/fetch.js');
-  const abi = await fetchAbi('Pool', 143, ABI_GENERATION_V15);
-  const data = encodeFn({ abi, functionName: 'impactOf', args: [token] });
+  const { fetchAbi } = await import("../abis/fetch.js");
+  const abi = await fetchAbi("Pool", 143, ABI_GENERATION_V15);
+  const data = encodeFn({ abi, functionName: "impactOf", args: [token] });
   const out = (await provider.request({
-    method: 'eth_call',
+    method: "eth_call",
     params: [{ to: pool, data }, at],
   })) as Hex;
-  const [w, armed] = decodeFn<[bigint, boolean]>({ abi, functionName: 'impactOf', data: out });
-  const { decodeImpactOf } = await import('./impactFloor.js');
+  const [w, armed] = decodeFn<[bigint, boolean]>({ abi, functionName: "impactOf", data: out });
+  const { decodeImpactOf } = await import("./impactFloor.js");
   return {
     ...decodeImpactOf(w),
     armed,
@@ -247,19 +251,19 @@ export async function readHaltReasons(
   admin: Address,
   pool: Address,
   leg: Address,
-  block: BlockRef = 'latest',
+  block: BlockRef = "latest",
 ): Promise<HaltRead> {
   const call = async <T>(functionName: string, args: unknown[]): Promise<T> => {
     const data = encodeFn({ abi: ADMIN_ABI, functionName, args });
     const out = (await provider.request({
-      method: 'eth_call',
+      method: "eth_call",
       params: [{ to: admin, data }, tagOf(block)],
     })) as Hex;
     return decodeFn<T>({ abi: ADMIN_ABI, functionName, data: out });
   };
   const [[mask, first, raise, oracle], delay] = await Promise.all([
-    call<[bigint, bigint, bigint, bigint]>('haltReasons', [pool, leg]),
-    call<bigint>('listingDelay', [pool]),
+    call<[bigint, bigint, bigint, bigint]>("haltReasons", [pool, leg]),
+    call<bigint>("listingDelay", [pool]),
   ]);
   return {
     mask: Number(mask),
