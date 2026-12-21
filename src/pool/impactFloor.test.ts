@@ -1,12 +1,14 @@
-import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import * as SF from './impactFloor.js';
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import * as SF from "./impactFloor.js";
 import {
   C3_IMP_AL,
   C3_IMP_D,
   C3_IMP_P,
   C3_IMP_TD,
   decodeImpactOf,
+  IMPACT_SUB,
+  impactClsAge,
   impactArmAge,
   impactBump,
   impactDisp,
@@ -16,25 +18,25 @@ import {
   impactParamsWord,
   impactStep,
   swapBumpAdj,
-} from './impactFloor.js';
+} from "./impactFloor.js";
 
 /** dex-evm `test/v15/ImpactFloorVectors.sol`, copied verbatim (generated there by
  *  `tools/impact-vectors.py` and asserted by `ImpactFloorLaw.test_vectors_exact`). Row: px, mark,
  *  vol, s0, c3, obs, s, selling, now, block, px', c3'. Refresh with
  *  `git -C <dex-evm> show <ref>:test/v15/ImpactFloorVectors.sol > test/fixtures/ImpactFloorVectors.sol`. */
 const SOL = readFileSync(
-  new URL('../../test/fixtures/ImpactFloorVectors.sol', import.meta.url),
-  'utf8',
+  new URL("../../test/fixtures/ImpactFloorVectors.sol", import.meta.url),
+  "utf8",
 );
 const ROWS = [...SOL.matchAll(/\/\/ (.+)\n\s*v\[\d+\] = \[uint256\(([^)]+)\), ([^\]]+)\];/g)].map(
   (m) => ({
     name: m[1]!,
-    v: [m[2]!, ...m[3]!.split(', ')].map((x) => BigInt(x)),
+    v: [m[2]!, ...m[3]!.split(", ")].map((x) => BigInt(x)),
   }),
 );
 
-describe('ImpactFloorLib.stepTx vectors (dex-evm ImpactFloorVectors.sol, D-079 paid arm)', () => {
-  test('fixture carries every contract row, follow-on toll rows among them', () => {
+describe("ImpactFloorLib.stepTx vectors (dex-evm ImpactFloorVectors.sol, D-079 paid arm)", () => {
+  test("fixture carries every contract row, follow-on toll rows among them", () => {
     expect(ROWS.length).toBe(Number(/uint256 internal constant N = (\d+);/.exec(SOL)![1]));
     expect(ROWS.length).toBe(48);
     expect(ROWS.some((r) => ((r.v[4]! >> (C3_IMP_P + 64n)) & 0xffn) !== 0n)).toBe(true);
@@ -104,14 +106,14 @@ const toll = (kb: bigint, sw: bigint, dt: bigint, m = 0n, ud = 25n): bigint => {
   return (num + den - 1n) / den;
 };
 
-describe('D-079: the arm is paid for (20·U ≥ KB·UA·amp(|D′|))', () => {
-  test('from rest: 2000 ppm inside the DZ does not arm, 5000 does; dust never arms', () => {
+describe("D-079: the arm is paid for (20·U ≥ KB·UA·amp(|D′|))", () => {
+  test("from rest: 2000 ppm inside the DZ does not arm, 5000 does; dust never arms", () => {
     expect(alOf(fill(c3Of(pack(), NOW - 30n), 2000n, false).c3)).toBe(0n);
     const armed = fill(c3Of(pack(), NOW - 30n), 5000n, false);
     expect([armed.paid, alOf(armed.c3)]).toEqual([0n, ST]); // an arm never pays for itself
     expect(alOf(fill(c3Of(pack(), NOW - 30n), 999n, false).c3)).toBe(0n);
   });
-  test('split clip: sub-paid slices in one block add up (U), the paying slice arms', () => {
+  test("split clip: sub-paid slices in one block add up (U), the paying slice arms", () => {
     // three 2000 ppm buys in one block: U 2000, 4000, 6000; arms once U pays the cover
     let c3 = c3Of(pack(), NOW - 30n);
     let acc = 0n;
@@ -122,15 +124,19 @@ describe('D-079: the arm is paid for (20·U ≥ KB·UA·amp(|D′|))', () => {
       acc = r.acc;
       al.push(alOf(c3));
     }
-    expect(acc).toBe(6000n);
+    expect(acc).toBe(6000n << IMPACT_SUB);
     expect(al[2]).toBe(ST);
     expect(al[0]).toBe(0n);
-    // the same three slices each in a fresh block (acc 0) never arm
+    // the same slices each with acc 0 arm on the carried one-sided |D'| (A-2202: U·DK ≥ |D'|)
     let c = c3Of(pack(), NOW - 30n);
-    for (let i = 0; i < 3; i++) c = fill(c, 2000n, false).c3;
-    expect(alOf(c)).toBe(0n);
+    const fresh: bigint[] = [];
+    for (let i = 0; i < 2; i++) {
+      c = fill(c, 2000n, false).c3;
+      fresh.push(alOf(c));
+    }
+    expect(fresh).toEqual([0n, ST]);
   });
-  test('impactPaidArm: UA gate, KB·UA cover, amp on |D′|', () => {
+  test("impactPaidArm: UA gate, KB·UA cover, amp on |D′|", () => {
     const p = pack();
     expect(impactPaidArm(999n, 0n, p)).toBe(false);
     // UD 25 000 ppm: at |D′| 0 the cover is KB·UA/20 = 3000; at |D′| 75 000 (cap) 4×
@@ -142,34 +148,34 @@ describe('D-079: the arm is paid for (20·U ≥ KB·UA·amp(|D′|))', () => {
   });
 });
 
-describe('follow-on toll: block window, amp, coop', () => {
-  test('same block and next block pay in full, SW 2 expires at dt 2', () => {
+describe("follow-on toll: block window, amp, coop", () => {
+  test("same block and next block pay in full, SW 2 expires at dt 2", () => {
     const at = (bn: bigint) => fill(c3Of(pack(), NOW, 0n, ST), 500n, false, { bn });
     expect(at(BN).paid).toBe(toll(60n, 2n, 0n));
     expect(at(BN + 1n).paid).toBe(toll(60n, 2n, 1n));
     const gone = at(BN + 2n);
     expect([gone.paid, alOf(gone.c3)]).toEqual([0n, 0n]);
   });
-  test('SW 7 tail is linear; a stale stamp (tD > 15 s) reads as no arm', () => {
+  test("SW 7 tail is linear; a stale stamp (tD > 15 s) reads as no arm", () => {
     expect(fill(c3Of(pack(60n, 7n), NOW, 0n, ST), 500n, false, { bn: BN + 3n }).paid).toBe(
       toll(60n, 7n, 3n),
     );
     expect(fill(c3Of(pack(), NOW - 16n, 0n, ST), 500n, false).paid).toBe(0n);
   });
-  test('amp rides the decayed |D| before the swap (3× at 2 UD, 4× capped)', () => {
+  test("amp rides the decayed |D| before the swap (3× at 2 UD, 4× capped)", () => {
     // a restoring sell inside |D| pays no floor: the toll alone
     expect(fill(c3Of(pack(), NOW, 50_000n, ST), 500n, true).paid).toBe(toll(60n, 2n, 0n, 50_000n));
     expect(fill(c3Of(pack(), NOW, 50_000n, ST), 500n, true).paid).toBe(3n * toll(60n, 2n, 0n));
     expect(fill(c3Of(pack(), NOW, 300_000n, ST), 500n, true).paid).toBe(4n * toll(60n, 2n, 0n));
   });
-  test('a coop fill pays none, carries the arm and arms when paid', () => {
+  test("a coop fill pays none, carries the arm and arms when paid", () => {
     const c = fill(c3Of(pack(), NOW, 0n, ST), 500n, true, { coop: true });
     expect([c.paid, alOf(c.c3)]).toEqual([0n, ST]);
     const arm = fill(c3Of(pack(), NOW - 30n), 5000n, false, { coop: true });
     expect(alOf(arm.c3)).toBe(ST);
     expect(fill(arm.c3, 500n, false).paid).toBe(toll(60n, 2n, 0n, 5000n)); // m = the arm's D
   });
-  test('armAge wraps across block % 255', () => {
+  test("armAge wraps across block % 255", () => {
     const p = pack(60n, 7n);
     expect(impactArmAge(c3Of(p, NOW, 0n, 254n), p, NOW, 255n * 10n ** 6n + 3n)).toEqual({
       dt: 5n,
@@ -177,13 +183,13 @@ describe('follow-on toll: block window, amp, coop', () => {
     });
     expect(impactArmAge(c3Of(p, NOW, 0n, 0n), p, NOW, BN)).toEqual({ dt: 7n, sw: 7n });
   });
-  test('swapBumpAdj is the size-free toll of the next public fill; 0 disarmed', () => {
+  test("swapBumpAdj is the size-free toll of the next public fill; 0 disarmed", () => {
     const c3 = c3Of(pack(), NOW, 0n, ST);
     expect(swapBumpAdj(MARK, c3, NOW, BN, S)).toBe(toll(60n, 2n, 0n));
     expect(swapBumpAdj(MARK, c3, NOW, BN + 2n, S)).toBe(0n);
     expect(swapBumpAdj(MARK, c3 & ~(0xffffn << C3_IMP_P), NOW, BN, S)).toBe(0n);
   });
-  test('impactBump: KB 0 clears AL; coop pays none', () => {
+  test("impactBump: KB 0 clears AL; coop pays none", () => {
     const c3 = c3Of(pack(), NOW, 0n, ST);
     const p = impactParamsWord(c3);
     expect(
@@ -202,7 +208,7 @@ describe('follow-on toll: block window, amp, coop', () => {
     ).toEqual({ adj: 7n, al: 0n });
     expect(impactBump(7n, MARK, S, 0n, false, p, c3, true, NOW, BN)).toEqual({ adj: 7n, al: ST });
   });
-  test('a u that floors to 0 neither pays nor arms nor counts', () => {
+  test("vol 0 neither pays nor arms nor counts", () => {
     const c3 = c3Of(pack(), NOW, 0n, ST);
     expect(impactStep(MARK, MARK, 0n, BOOK, c3, NOW, S, false, NOW, BN, false, 9n)).toEqual({
       px: MARK,
@@ -212,8 +218,47 @@ describe('follow-on toll: block window, amp, coop', () => {
   });
 });
 
-describe('params and impactOf', () => {
-  test('u104 params decode, UD at 96', () => {
+/** dex-evm 43c0e3eb ImpactFloorLaw.test_sub_ppm_slices_sum (A-2513). */
+describe("A-2513: sub-ppm slices toll and sum", () => {
+  const dust = ppm(3n) / 4n; // 0.75 ppm
+  test("u = 0 dust on a live arm pays the toll, leaves C3, U += 768", () => {
+    const live = c3Of(pack(), NOW, 0n, ST);
+    const r = impactStep(MARK, MARK, dust, BOOK, live, NOW, S, false, NOW, BN + 1n);
+    expect(r.px - MARK).toBe(toll(60n, 2n, 1n));
+    expect(r.c3).toBe(live);
+    expect(r.acc).toBe(768n);
+    const sold = impactStep(MARK, MARK, dust, BOOK, live, NOW, S, true, NOW, BN + 1n);
+    expect(MARK - sold.px).toBe(toll(60n, 2n, 1n));
+  });
+  test("5120 slices of 0.75 ppm == one 3840 ppm fill (D, tD, AL, U)", () => {
+    let c3 = c3Of(pack(), NOW - 30n);
+    let acc = 0n;
+    for (let j = 0n; j < 5120n; j++) {
+      const r = impactStep(MARK, MARK, dust, BOOK, c3, NOW, S, false, NOW, BN, false, acc);
+      c3 = r.c3;
+      acc = r.acc;
+      if (j < 8n)
+        expect(BigInt.asIntN(24, (c3 >> C3_IMP_D) & 0xffffffn)).toBe(((j + 1n) * 3n) / 4n);
+    }
+    const merged = fill(c3Of(pack(), NOW - 30n), 3840n, false);
+    expect(c3).toBe(merged.c3);
+    expect(alOf(c3)).toBe(ST);
+    expect(acc >> IMPACT_SUB).toBe(3840n);
+    expect(acc).toBe(merged.acc);
+  });
+  test("sister class arm (ca) charges as the leg own at max(m, CM·500)", () => {
+    const c3 = c3Of(pack(), NOW - 30n);
+    expect(swapBumpAdj(MARK, c3, NOW, BN, S)).toBe(0n);
+    expect(swapBumpAdj(MARK, c3, NOW, BN, S, impactClsAge(2n, 100n))).toBe(
+      toll(60n, 2n, 1n, 50_000n),
+    );
+    expect(impactClsAge(0n, 7n)).toBe(255n);
+    expect(impactClsAge(2n, 7n, 300n)).toBe(255n);
+  });
+});
+
+describe("params and impactOf", () => {
+  test("u104 params decode, UD at 96", () => {
     expect(impactParams(c3Of(pack(), 0n))).toEqual({
       a: 1000,
       lam: 40,
@@ -226,29 +271,30 @@ describe('params and impactOf', () => {
       ud: 25,
     });
   });
-  test('decodeImpactOf: C3 >> 88 with AL at 160, the block size U at 168', () => {
+  test("decodeImpactOf: AL at 160, U u32 at 168, CA u8 at 200, CM u11 at 208", () => {
     const c3 = c3Of(pack(), NOW, -1234n, ST);
-    const w = (c3 >> C3_IMP_D) | (4321n << 168n);
+    const w = (c3 >> C3_IMP_D) | (0xfedcba98n << 168n) | (3n << 200n) | (0x7ffn << 208n);
     expect((w >> 160n) & 0xffn).toBe(ST);
-    expect(decodeImpactOf(w)).toEqual({ c3, armSum: 4321n });
+    expect(decodeImpactOf(w)).toEqual({ c3, armSum: 0xfedcba98n, ca: 3n, cm: 0x7ffn });
+    expect(impactClsAge(3n, 0x7ffn, 1n)).toBe(3n | ((500n * 0x7ffn) << 8n));
   });
 });
 
-describe('disp_live', () => {
-  test('minDisp + σ·vega / 1e4, floored, capped at MAXD', () => {
+describe("disp_live", () => {
+  test("minDisp + σ·vega / 1e4, floored, capped at MAXD", () => {
     expect(S).toBe(346n);
     expect(impactDisp(0n, 500n, 2172n)).toBe(2172n);
     expect(impactDisp(10n ** 9n, 10_000n, 0n)).toBe(900_000n);
   });
 });
 
-test('edge out at the floored price (lift 1)', () => {
+test("edge out at the floored price (lift 1)", () => {
   expect(impactEdgeOut(2n * E18, MARK, true)).toBe(6000n * E18);
   expect(impactEdgeOut(6000n * E18, MARK, false)).toBe(2n * E18);
 });
 
-describe('ImpactFloorLib.ageFrom / MarkWordLib.staleThresholds (D-068 (4))', () => {
-  test('free window: class default 3 s, flagged 10 s, codes, horizon, ttl/2 cap', () => {
+describe("ImpactFloorLib.ageFrom / MarkWordLib.staleThresholds (D-068 (4))", () => {
+  test("free window: class default 3 s, flagged 10 s, codes, horizon, ttl/2 cap", () => {
     const { staleThresholds: th, floorAgeFrom } = SF;
     expect(th(345n, false, 0n, 0n, 0n)).toEqual({ grace: 3n, free: 3n });
     expect(th(345n, true, 0n, 0n, 0n)).toEqual({ grace: 3n, free: 10n });
@@ -260,7 +306,7 @@ describe('ImpactFloorLib.ageFrom / MarkWordLib.staleThresholds (D-068 (4))', () 
     expect(floorAgeFrom(1000n, 345n, false, 0n, 0n, 0n)).toBe(1003n);
   });
 
-  test('a mark inside the free window pays the base g10 (age 0)', () => {
+  test("a mark inside the free window pays the base g10 (age 0)", () => {
     const c3 = (1000n | (40n << 16n) | (5n << 24n)) << C3_IMP_P;
     const now = 2000n;
     const at = (from: bigint) =>

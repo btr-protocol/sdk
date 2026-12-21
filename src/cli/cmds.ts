@@ -829,7 +829,7 @@ export async function impact(a: Args): Promise<Res> {
     now: now.toString(),
     block: bn.toString(),
     armBlocksAgo: dt < sw ? dt.toString() : 'none',
-    blockArmSumPpm: rec.armSum.toString(),
+    blockArmSumPpm: (rec.armSum >> I.IMPACT_SUB).toString(),
     tollScalePbps: s.toString(),
     followOnTollPbps: String(I.swapBumpAdj(I.IMPACT_Q, c3, now, bn, s)),
     pushBumpBpsOut: push(true),
