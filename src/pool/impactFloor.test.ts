@@ -23,21 +23,27 @@ import {
 /** dex-evm `test/v15/ImpactFloorVectors.sol`, copied verbatim (generated there by
  *  `tools/impact-vectors.py` and asserted by `ImpactFloorLaw.test_vectors_exact`). Row: px, mark,
  *  vol, s0, c3, obs, s, selling, now, block, px', c3'. Refresh with
- *  `git -C <dex-evm> show <ref>:test/v15/ImpactFloorVectors.sol > test/fixtures/ImpactFloorVectors.sol`. */
-const SOL = readFileSync(
+ *  `git -C <dex-evm> show <ref>:test/v15/ImpactFloorVectors.sol > test/fixtures/ImpactFloorVectors.sol`
+ *  (then re-append `ImpactFloorTxVectors`). `ImpactFloorTxVectors`, appended, holds `stepTx` outputs
+ *  with acc and ca printed by the contract (dex-evm c231145a). Row: px, mark, vol, s0, c3, obs, s,
+ *  selling, now, block, acc, ca, px', c3', acc'. */
+const FILE = readFileSync(
   new URL('../../test/fixtures/ImpactFloorVectors.sol', import.meta.url),
   'utf8',
 );
-const ROWS = [...SOL.matchAll(/\/\/ (.+)\n\s*v\[\d+\] = \[uint256\(([^)]+)\), ([^\]]+)\];/g)].map(
-  (m) => ({
+const [SOL, SOL_TX] = FILE.split('library ImpactFloorTxVectors') as [string, string];
+const rowsOf = (src: string) =>
+  [...src.matchAll(/\/\/ (.+)\n\s*v\[\d+\] = \[uint256\(([^)]+)\), ([^\]]+)\];/g)].map((m) => ({
     name: m[1]!,
     v: [m[2]!, ...m[3]!.split(', ')].map((x) => BigInt(x)),
-  }),
-);
+  }));
+const nOf = (src: string) => Number(/uint256 internal constant N = (\d+);/.exec(src)![1]);
+const ROWS = rowsOf(SOL);
+const ROWS_TX = rowsOf(SOL_TX);
 
 describe('ImpactFloorLib.stepTx vectors (dex-evm ImpactFloorVectors.sol, D-079 paid arm)', () => {
   test('fixture carries every contract row, follow-on toll rows among them', () => {
-    expect(ROWS.length).toBe(Number(/uint256 internal constant N = (\d+);/.exec(SOL)![1]));
+    expect(ROWS.length).toBe(nOf(SOL));
     expect(ROWS.length).toBe(48);
     expect(ROWS.some((r) => ((r.v[4]! >> (C3_IMP_P + 64n)) & 0xffn) !== 0n)).toBe(true);
   });
@@ -47,6 +53,56 @@ describe('ImpactFloorLib.stepTx vectors (dex-evm ImpactFloorVectors.sol, D-079 p
       const out = impactStep(px!, mark!, vol!, s0!, c3!, obs!, s!, sel === 1n, now!, bn!);
       expect(out.px).toBe(px1!);
       expect(out.c3).toBe(c3n!);
+    });
+  }
+});
+
+describe('ImpactFloorLib.stepTx vectors with acc and ca (ImpactFloorTxVectors, contract outputs)', () => {
+  const C = ROWS_TX.map(({ v }) => v as bigint[]);
+  test('fixture covers acc ≠ 0, u = 0, ca < 255, a charging sister arm and the DK edge', () => {
+    expect(ROWS_TX.length).toBe(nOf(SOL_TX));
+    expect(ROWS_TX.length).toBe(62);
+    expect(C.filter((v) => v[10] !== 0n).length).toBeGreaterThanOrEqual(20);
+    expect(C.some((v) => v[10] !== 0n && v[13] === v[4] && v[12] !== v[0])).toBe(true); // u 0 tolls
+    expect(C.filter((v) => (v[11]! & 0xffn) < 255n).length).toBeGreaterThanOrEqual(20);
+    // a sister arm younger than the leg's own, inside SW, moves px
+    expect(
+      C.some((v) => {
+        const p = impactParamsWord(v[4]!);
+        const { dt, sw } = impactArmAge(v[4]!, p, v[8]!, v[9]!);
+        return (v[11]! & 0xffn) < dt && (v[11]! & 0xffn) < sw && v[12] !== v[0];
+      }),
+    ).toBe(true);
+    const dk = ROWS_TX.filter((r) => r.name.startsWith('DK edge'));
+    expect(dk.length).toBeGreaterThanOrEqual(4);
+    // the edge pairs split on the arm: U·16 = |D'| stamps AL, one ppm short does not
+    const al = (n: string) => (ROWS_TX.find((r) => r.name === n)!.v[13]! >> C3_IMP_AL) & 0xffn;
+    expect(al('DK edge U 4000 x 64000 arms')).not.toBe(0n);
+    expect(al('DK edge U 3999 x 63999 no arm')).toBe(0n);
+    expect(al('DK edge acc U 4000 x 64000 arms')).not.toBe(0n);
+    expect(al('DK edge acc U 3999 x 64000 no arm')).toBe(0n);
+  });
+  for (const { name, v } of ROWS_TX) {
+    test(name, () => {
+      const [px, mark, vol, s0, c3, obs, s, sel, now, bn, acc, ca, px1, c3n, acc1] = v as bigint[];
+      const out = impactStep(
+        px!,
+        mark!,
+        vol!,
+        s0!,
+        c3!,
+        obs!,
+        s!,
+        sel === 1n,
+        now!,
+        bn!,
+        false,
+        acc!,
+        ca!,
+      );
+      expect(out.px).toBe(px1!);
+      expect(out.c3).toBe(c3n!);
+      expect(out.acc).toBe(acc1!);
     });
   }
 });
