@@ -229,14 +229,14 @@ export function impactArmAge(
 
 /** The D-079 paid arm (`stepTx`): v = |D'| when the fill grows the carried one-sided |D| (m ≠ 0,
  *  same side) past `acc` while acc·DK ≥ |D'| (A-2202/A-2234), else `acc` (the leg's size this block
- *  in ppm, this fill included); arms iff u ≠ 0 (A-2513), v ≥ UA and 20·v ≥ KB·UA·amp(|D'|)
+ *  in ppm, this fill included); `u` = this fill's ppm; arms iff u ≠ 0 (A-2513), v ≥ UA and 20·v ≥ KB·UA·amp(|D'|)
  *  (amp = (UDk + min(|D'|, 3·UDk)) / UDk; 1 when UD = 0). `grows` = m ≠ 0 && neg == selling. */
 export function impactPaidArm(
   acc: bigint,
   d1Abs: bigint,
   p: bigint,
-  u = 1n,
-  grows = false,
+  u: bigint,
+  grows: boolean,
 ): boolean {
   const ua = (p >> P_UA) & M16;
   const v = grows && d1Abs > acc && acc * DK >= d1Abs ? d1Abs : acc;

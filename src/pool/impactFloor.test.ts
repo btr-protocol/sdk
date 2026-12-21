@@ -138,13 +138,13 @@ describe('D-079: the arm is paid for (20·U ≥ KB·UA·amp(|D′|))', () => {
   });
   test('impactPaidArm: UA gate, KB·UA cover, amp on |D′|', () => {
     const p = pack();
-    expect(impactPaidArm(999n, 0n, p)).toBe(false);
+    expect(impactPaidArm(999n, 0n, p, 1n, false)).toBe(false);
     // UD 25 000 ppm: at |D′| 0 the cover is KB·UA/20 = 3000; at |D′| 75 000 (cap) 4×
-    expect(impactPaidArm(2999n, 0n, p)).toBe(false);
-    expect(impactPaidArm(3000n, 0n, p)).toBe(true);
-    expect(impactPaidArm(11_999n, 75_000n, p)).toBe(false);
-    expect(impactPaidArm(12_000n, 900_000n, p)).toBe(true);
-    expect(impactPaidArm(3000n, 0n, pack(60n, 2n, 1000n, 0n))).toBe(true); // UD 0: amp 1
+    expect(impactPaidArm(2999n, 0n, p, 1n, false)).toBe(false);
+    expect(impactPaidArm(3000n, 0n, p, 1n, false)).toBe(true);
+    expect(impactPaidArm(11_999n, 75_000n, p, 1n, false)).toBe(false);
+    expect(impactPaidArm(12_000n, 900_000n, p, 1n, false)).toBe(true);
+    expect(impactPaidArm(3000n, 0n, pack(60n, 2n, 1000n, 0n), 1n, false)).toBe(true); // UD 0: amp 1
   });
 });
 

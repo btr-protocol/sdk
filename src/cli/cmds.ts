@@ -814,7 +814,10 @@ export async function impact(a: Args): Promise<Res> {
   const s =
     I.impactDisp(sigma, BigInt(leg.vegaBps), BigInt(leg.minDispersionPbps)) +
     BigInt(leg.minFeePbps);
-  const { dt, sw } = I.impactArmAge(c3, I.impactParamsWord(c3), now, bn);
+  const { dt: own, sw } = I.impactArmAge(c3, I.impactParamsWord(c3), now, bn);
+  // the lane-class sister arm (A-2203) charges as the leg's own when younger
+  const ca = I.impactClsAge(rec.ca, rec.cm);
+  const dt = (ca & 0xffn) < own ? ca & 0xffn : own;
   // D-068: rate in 1e-7 of gross (kBp σ tenths × the lane σ), shown in bps
   const bl = { oracleBits: leg.oracleBits, lane: leg.lane, sigmaPbps: sigma };
   const push = (out: boolean) =>
@@ -831,7 +834,7 @@ export async function impact(a: Args): Promise<Res> {
     armBlocksAgo: dt < sw ? dt.toString() : 'none',
     blockArmSumPpm: (rec.armSum >> I.IMPACT_SUB).toString(),
     tollScalePbps: s.toString(),
-    followOnTollPbps: String(I.swapBumpAdj(I.IMPACT_Q, c3, now, bn, s)),
+    followOnTollPbps: String(I.swapBumpAdj(I.IMPACT_Q, c3, now, bn, s, ca)),
     pushBumpBpsOut: push(true),
     pushBumpBpsIn: push(false),
   };
